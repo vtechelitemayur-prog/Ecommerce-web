@@ -1,0 +1,97 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { Clock, ArrowRight, Flame } from "lucide-react";
+import { products } from "@/data/products";
+import ProductCard from "@/components/ProductCard";
+
+export default function DealsSection() {
+  const dealProducts = products
+    .filter((p) => p.originalPrice && p.originalPrice > p.price)
+    .slice(0, 4);
+
+  const [timeLeft, setTimeLeft] = useState({
+    hours: 14,
+    minutes: 36,
+    seconds: 48,
+  });
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => {
+        let { hours, minutes, seconds } = prev;
+        if (seconds > 0) {
+          seconds -= 1;
+        } else if (minutes > 0) {
+          minutes -= 1;
+          seconds = 59;
+        } else if (hours > 0) {
+          hours -= 1;
+          minutes = 59;
+          seconds = 59;
+        } else {
+          hours = 23;
+          minutes = 59;
+          seconds = 59;
+        }
+        return { hours, minutes, seconds };
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const pad = (n) => String(n).padStart(2, "0");
+
+  return (
+    <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-12 sm:py-20">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-10">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-[#606B45] bg-white border border-[#EAE6D8] px-3 py-1 rounded-full text-[10px] sm:text-[11px] tracking-widest uppercase font-semibold mb-2 sm:mb-3">
+            <Flame className="w-3.5 h-3.5 text-[#606B45]" />
+            Seasonal Markdowns
+          </span>
+          <h2 className="text-2xl sm:text-4xl font-semibold text-[#292D22]">
+            Flash Deals & Special Offers
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Live Countdown Timer */}
+          <div className="inline-flex items-center gap-2 bg-white border border-[#EAE6D8] rounded-xl px-3.5 py-2 shadow-2xs">
+            <Clock className="w-4 h-4 text-[#606B45] shrink-0" />
+            <span className="text-[11px] sm:text-xs font-medium text-[#77796D]">
+              Ends in:
+            </span>
+            <div className="flex items-center gap-1 font-heading font-semibold text-xs sm:text-sm text-[#292D22]">
+              <span className="bg-[#F7F5EC] border border-[#EAE6D8] px-1.5 py-0.5 rounded-md">
+                {pad(timeLeft.hours)}h
+              </span>
+              <span>:</span>
+              <span className="bg-[#F7F5EC] border border-[#EAE6D8] px-1.5 py-0.5 rounded-md">
+                {pad(timeLeft.minutes)}m
+              </span>
+              <span>:</span>
+              <span className="bg-[#606B45] text-white px-1.5 py-0.5 rounded-md">
+                {pad(timeLeft.seconds)}s
+              </span>
+            </div>
+          </div>
+
+          <Link
+            href="/products"
+            className="hidden sm:inline-flex items-center gap-1.5 mp-btn-outline px-4 py-2 text-xs"
+          >
+            All Deals <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
+        {dealProducts.map((p) => (
+          <ProductCard key={p.id} product={p} />
+        ))}
+      </div>
+    </section>
+  );
+}
