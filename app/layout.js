@@ -1,12 +1,12 @@
 import { Poppins, Inter } from "next/font/google";
 import "./globals.css";
-import Header from "@/components/Header";
-import Footer from "@/components/Footer";
-import { CartProvider } from "@/context/CartContext";
-import { AuthProvider } from "@/context/AuthContext";
-import CheckoutDrawer from "@/components/CheckoutDrawer";
-import WishlistModal from "@/components/WishlistModal";
-import ToastContainer from "@/components/Toast";
+import Header from "@/components/layout/Header";
+import Footer from "@/components/layout/Footer";
+import { CartProvider } from "@/contexts/CartContext";
+import { AuthProvider } from "@/contexts/AuthContext";
+import CheckoutDrawer from "@/components/checkout/CheckoutDrawer";
+import WishlistModal from "@/components/cart/WishlistModal";
+import ToastContainer from "@/components/feedback/Toast";
 
 const poppins = Poppins({
   subsets: ["latin"],

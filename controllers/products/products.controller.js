@@ -1,0 +1,328 @@
+import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import { slugify } from "@/models/Product";
+import {
+  createProduct,
+  findProductByIdentifier,
+  findProductBySKU,
+  queryProductCounts,
+  queryProducts,
+} from "@/services/products/products.service";
+import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { jsonError, jsonSuccess } from "@/lib/api-response";
+import { USER_ROLES } from "@/constants/auth";
+import { validateNewProductInput } from "@/validators/products";
+
+/**
+ * GET /api/products
+ * Public: returns active products with pagination, search, and category filters.
+ * Admin: can view draft/archived, low-stock, and admin metrics.
+ */
+export async function GET(request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "12", 10)));
+    const skip = (page - 1) * limit;
+
+    const search = searchParams.get("search")?.trim() || "";
+    const category = searchParams.get("category")?.trim() || "";
+    const statusParam = searchParams.get("status")?.trim() || "";
+    const sortParam = searchParams.get("sort")?.trim() || "newest";
+    const minPrice = searchParams.get("minPrice");
+    const maxPrice = searchParams.get("maxPrice");
+    const isFeatured = searchParams.get("isFeatured");
+    const isNewArrival = searchParams.get("isNewArrival");
+    const lowStock = searchParams.get("lowStock") === "true";
+
+    // Check optional admin status for viewing drafts or archived products
+    const authResult = await authenticateRequest(request, { checkDatabase: false });
+    const isAdmin =
+      authResult.authenticated &&
+      hasRole(authResult.user, USER_ROLES.ADMIN);
+
+    // Build Query
+    const query = {};
+
+    // Status filtering: Public ALWAYS gets active products only
+    if (!isAdmin) {
+      query.status = "active";
+    } else if (statusParam && statusParam !== "all") {
+      query.status = statusParam;
+    }
+
+    // Category filter
+    if (category && category !== "All") {
+      query.category = category;
+    }
+
+    // Search query (name, description, brand, or SKU)
+    if (search) {
+      const searchRegex = new RegExp(search, "i");
+      query.$or = [
+        { name: searchRegex },
+        { description: searchRegex },
+        { brand: searchRegex },
+        { SKU: searchRegex },
+      ];
+    }
+
+    // Price range
+    if (minPrice !== null && minPrice !== undefined && minPrice !== "") {
+      query.price = { ...(query.price || {}), $gte: Number(minPrice) };
+    }
+    if (maxPrice !== null && maxPrice !== undefined && maxPrice !== "") {
+      query.price = { ...(query.price || {}), $lte: Number(maxPrice) };
+    }
+
+    // Featured / New Arrival flags
+    if (isFeatured === "true") query.isFeatured = true;
+    if (isNewArrival === "true") query.isNewArrival = true;
+
+    // Low stock filter (<= 5 items)
+    if (lowStock) {
+      query.stock = { $lte: 5 };
+    }
+
+    // Sort mapping
+    let sort = { createdAt: -1 };
+    switch (sortParam) {
+      case "price-asc":
+        sort = { price: 1 };
+        break;
+      case "price-desc":
+        sort = { price: -1 };
+        break;
+      case "rating":
+        sort = { rating: -1 };
+        break;
+      case "oldest":
+        sort = { createdAt: 1 };
+        break;
+      case "stock-asc":
+        sort = { stock: 1 };
+        break;
+      case "stock-desc":
+        sort = { stock: -1 };
+        break;
+      case "featured":
+        sort = { isFeatured: -1, createdAt: -1 };
+        break;
+      default:
+        sort = { createdAt: -1 };
+    }
+
+    // Execute queries in parallel
+    const [rawProducts, totalCount] = await queryProducts(query, sort, skip, limit);
+
+    // Admin metrics (counts by status)
+    let counts = null;
+    if (isAdmin) {
+      const productCounts = await queryProductCounts();
+      counts = {
+        total: productCounts.total,
+        active: productCounts.active,
+        draft: productCounts.draft,
+        archived: productCounts.archived,
+        lowStock: productCounts.lowStock,
+      };
+    }
+
+    const safeProducts = rawProducts.map((p) => ({
+      _id: p._id.toString(),
+      id: p._id.toString(),
+      name: p.name,
+      slug: p.slug,
+      description: p.description,
+      shortDescription: p.shortDescription || "",
+      category: p.category,
+      brand: p.brand || "Mayur Poshak",
+      price: p.price,
+      originalPrice: p.originalPrice,
+      image: p.images?.[0]?.url || "",
+      images: p.images?.map((img) => (typeof img === "string" ? img : img.url)) || [],
+      imageObjects: p.images || [],
+      sizes: p.sizes || [],
+      colors: p.colors || [],
+      SKU: p.SKU || "",
+      stock: p.stock || 0,
+      variants: p.variants || [],
+      status: p.status || "active",
+      isFeatured: !!p.isFeatured,
+      isNewArrival: !!p.isNewArrival,
+      rating: p.rating || 5.0,
+      reviews: p.reviews || 0,
+      tags: p.tags || [],
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }));
+
+    return NextResponse.json(
+      {
+        success: true,
+        products: safeProducts,
+        pagination: {
+          total: totalCount,
+          page,
+          limit,
+          totalPages: Math.ceil(totalCount / limit) || 1,
+          hasMore: page * limit < totalCount,
+        },
+        counts,
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store, must-revalidate",
+        },
+      }
+    );
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Get Products API Error]:", error);
+    return jsonError("Failed to fetch products", 500);
+  }
+}
+
+/**
+ * POST /api/products
+ * Protected: Admin only. Creates a new product.
+ */
+export async function POST(request) {
+  try {
+    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
+      return jsonError("Forbidden: Only administrators can create products.", 403);
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return jsonError("Invalid JSON request body", 400);
+    }
+
+    const {
+      name,
+      slug: customSlug,
+      description,
+      shortDescription,
+      category,
+      brand,
+      price,
+      originalPrice,
+      images,
+      sizes,
+      colors,
+      SKU,
+      stock,
+      variants,
+      status,
+      isFeatured,
+      isNewArrival,
+      tags,
+    } = body;
+
+    const validationError = validateNewProductInput(body);
+    if (validationError) return jsonError(validationError, 400);
+    const parsedPrice = Number(price);
+
+    const formattedImages = Array.isArray(images)
+      ? images
+          .map((img) => {
+            if (typeof img === "string") return { url: img.trim() };
+            if (img && img.url) return { url: img.url.trim(), publicId: img.publicId, alt: img.alt || name };
+            return null;
+          })
+          .filter(Boolean)
+      : [];
+
+    if (formattedImages.length === 0) {
+      return jsonError("At least one product image is required", 400);
+    }
+
+    // Generate and ensure unique slug
+    let generatedSlug = (customSlug ? slugify(customSlug) : slugify(name)) || `product-${Date.now()}`;
+    const slugExists = await findProductByIdentifier({ slug: generatedSlug });
+    if (slugExists) {
+      generatedSlug = `${generatedSlug}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    // Format variants if provided
+    const formattedVariants = Array.isArray(variants)
+      ? variants.map((v) => ({
+          size: v.size?.trim() || "Standard",
+          color: v.color?.trim() || "Standard",
+          sku: v.sku?.trim()?.toUpperCase() || "",
+          stock: Math.max(0, parseInt(v.stock, 10) || 0),
+        }))
+      : [];
+
+    // Calculate total stock from variants or fallback to general stock
+    let totalStock = Math.max(0, parseInt(stock, 10) || 0);
+    if (formattedVariants.length > 0) {
+      totalStock = formattedVariants.reduce((sum, v) => sum + v.stock, 0);
+    }
+
+    // Unique SKU check if SKU is supplied
+    const trimmedSKU = SKU ? SKU.trim().toUpperCase() : undefined;
+    if (trimmedSKU) {
+      const skuExists = await findProductBySKU(trimmedSKU);
+      if (skuExists) {
+        return jsonError(`A product with SKU "${trimmedSKU}" already exists`, 409);
+      }
+    }
+
+    const newProduct = await createProduct({
+      name: name.trim(),
+      slug: generatedSlug,
+      description: description.trim(),
+      shortDescription: shortDescription?.trim() || "",
+      category: category.trim(),
+      brand: brand?.trim() || "Mayur Poshak",
+      price: parsedPrice,
+      originalPrice: originalPrice ? Number(originalPrice) : null,
+      images: formattedImages,
+      sizes: Array.isArray(sizes) ? sizes.map((s) => s.trim()).filter(Boolean) : [],
+      colors: Array.isArray(colors) ? colors.map((c) => c.trim()).filter(Boolean) : [],
+      SKU: trimmedSKU,
+      stock: totalStock,
+      variants: formattedVariants,
+      status: status || "active",
+      isFeatured: !!isFeatured,
+      isNewArrival: !!isNewArrival,
+      tags: Array.isArray(tags) ? tags.map((t) => t.trim()).filter(Boolean) : [],
+    });
+
+    // Revalidate customer storefront cache immediately
+    try {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath(`/products/${newProduct.slug}`);
+      revalidatePath(`/products/${newProduct._id}`);
+      revalidatePath("/admin/products");
+    } catch (revalErr) {
+      console.warn("Revalidation warning on product creation:", revalErr);
+    }
+
+    return jsonSuccess(
+      {
+        message: "Product created successfully",
+        product: newProduct.toSafeObject(),
+      },
+      201
+    );
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Create Product API Error]:", error);
+
+    if (error.code === 11000) {
+      const field = Object.keys(error.keyPattern || {})[0] || "field";
+      return jsonError(`A product with this ${field} already exists`, 409);
+    }
+
+    return jsonError(error.message || "Failed to create product", 500);
+  }
+}

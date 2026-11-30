@@ -1,0 +1,285 @@
+import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import mongoose from "mongoose";
+import { slugify } from "@/models/Product";
+import {
+  deleteProductById,
+  findProductByIdentifier,
+  findProductBySKU,
+  saveProduct,
+} from "@/services/products/products.service";
+import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { jsonError, jsonSuccess } from "@/lib/api-response";
+import { USER_ROLES } from "@/constants/auth";
+
+/**
+ * GET /api/products/[id]
+ * Fetches a single product by MongoDB ObjectId or Slug.
+ * Public can access active products; Admin can access any status.
+ */
+export async function GET(request, { params }) {
+  try {
+    const { id } = await params;
+    if (!id) return jsonError("Product ID or slug is required", 400);
+
+    const isMongoId = mongoose.Types.ObjectId.isValid(id);
+    const query = isMongoId ? { $or: [{ _id: id }, { slug: id }] } : { slug: id };
+
+    const product = await findProductByIdentifier(query);
+
+    if (!product) {
+      return jsonError("Product not found", 404);
+    }
+
+    // If product is not active, require admin authentication
+    if (product.status !== "active") {
+      const authResult = await authenticateRequest(request, { checkDatabase: false });
+      if (!authResult.authenticated || !hasRole(authResult.user, USER_ROLES.ADMIN)) {
+        return jsonError("Product not found", 404);
+      }
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        product: product.toSafeObject(),
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store, must-revalidate",
+        },
+      }
+    );
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Get Single Product API Error]:", error);
+    return jsonError("Failed to fetch product", 500);
+  }
+}
+
+/**
+ * PUT /api/products/[id]
+ * Protected: Admin only. Updates product details, prices, images, and inventory.
+ */
+export async function PUT(request, { params }) {
+  try {
+    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
+      return jsonError("Forbidden: Only administrators can edit products.", 403);
+    }
+
+    const { id } = await params;
+    if (!id) return jsonError("Product identifier is required", 400);
+
+    const isMongoId = mongoose.Types.ObjectId.isValid(id);
+    const product = await findProductByIdentifier(
+      isMongoId ? { _id: id } : { slug: id },
+    );
+
+    if (!product) {
+      return jsonError("Product not found", 404);
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return jsonError("Invalid JSON request body", 400);
+    }
+
+    const {
+      name,
+      slug: customSlug,
+      description,
+      shortDescription,
+      category,
+      brand,
+      price,
+      originalPrice,
+      images,
+      sizes,
+      colors,
+      SKU,
+      stock,
+      variants,
+      status,
+      isFeatured,
+      isNewArrival,
+      tags,
+    } = body;
+
+    // Apply updates
+    if (name !== undefined) product.name = name.trim();
+    if (description !== undefined) product.description = description.trim();
+    if (shortDescription !== undefined) product.shortDescription = shortDescription?.trim() || "";
+    if (category !== undefined) product.category = category.trim();
+    if (brand !== undefined) product.brand = brand.trim();
+
+    if (price !== undefined) {
+      const parsedPrice = Number(price);
+      if (isNaN(parsedPrice) || parsedPrice < 0) {
+        return jsonError("Invalid price value", 400);
+      }
+      product.price = parsedPrice;
+    }
+
+    if (originalPrice !== undefined) {
+      product.originalPrice = originalPrice ? Number(originalPrice) : null;
+    }
+
+    if (images !== undefined) {
+      const formattedImages = Array.isArray(images)
+        ? images
+            .map((img) => {
+              if (typeof img === "string") return { url: img.trim() };
+              if (img && img.url) return { url: img.url.trim(), publicId: img.publicId, alt: img.alt || product.name };
+              return null;
+            })
+            .filter(Boolean)
+        : [];
+
+      if (formattedImages.length === 0) {
+        return jsonError("At least one product image is required", 400);
+      }
+      product.images = formattedImages;
+    }
+
+    if (sizes !== undefined) {
+      product.sizes = Array.isArray(sizes) ? sizes.map((s) => s.trim()).filter(Boolean) : [];
+    }
+
+    if (colors !== undefined) {
+      product.colors = Array.isArray(colors) ? colors.map((c) => c.trim()).filter(Boolean) : [];
+    }
+
+    if (SKU !== undefined) {
+      const trimmedSKU = SKU ? SKU.trim().toUpperCase() : undefined;
+      if (trimmedSKU && trimmedSKU !== product.SKU) {
+        const skuExists = await findProductBySKU(trimmedSKU, product._id);
+        if (skuExists) {
+          return jsonError(`SKU "${trimmedSKU}" is already in use by another product`, 409);
+        }
+      }
+      product.SKU = trimmedSKU;
+    }
+
+    if (variants !== undefined) {
+      product.variants = Array.isArray(variants)
+        ? variants.map((v) => ({
+            size: v.size?.trim() || "Standard",
+            color: v.color?.trim() || "Standard",
+            sku: v.sku?.trim()?.toUpperCase() || "",
+            stock: Math.max(0, parseInt(v.stock, 10) || 0),
+          }))
+        : [];
+    }
+
+    if (product.variants && product.variants.length > 0) {
+      product.stock = product.variants.reduce((sum, v) => sum + v.stock, 0);
+    } else if (stock !== undefined) {
+      product.stock = Math.max(0, parseInt(stock, 10) || 0);
+    }
+
+    if (status !== undefined) product.status = status;
+    if (isFeatured !== undefined) product.isFeatured = !!isFeatured;
+    if (isNewArrival !== undefined) product.isNewArrival = !!isNewArrival;
+    if (tags !== undefined) {
+      product.tags = Array.isArray(tags) ? tags.map((t) => t.trim()).filter(Boolean) : [];
+    }
+
+    // Slug update
+    if (customSlug && customSlug !== product.slug) {
+      const newSlug = slugify(customSlug);
+      const slugExists = await findProductByIdentifier({
+        slug: newSlug,
+        _id: { $ne: product._id },
+      });
+      if (slugExists) {
+        return jsonError("This URL slug is already taken", 409);
+      }
+      product.slug = newSlug;
+    }
+
+    await saveProduct(product);
+
+    // Revalidate customer storefront cache immediately
+    try {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath(`/products/${product.slug}`);
+      revalidatePath(`/products/${product._id}`);
+      revalidatePath("/admin/products");
+    } catch (revalErr) {
+      console.warn("Revalidation warning on product update:", revalErr);
+    }
+
+    return jsonSuccess({
+      message: "Product updated successfully",
+      product: product.toSafeObject(),
+    });
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Update Product API Error]:", error);
+
+    if (error.code === 11000) {
+      const field = Object.keys(error.keyPattern || {})[0] || "field";
+      return jsonError(`A product with this ${field} already exists`, 409);
+    }
+
+    return jsonError(error.message || "Failed to update product", 500);
+  }
+}
+
+/**
+ * DELETE /api/products/[id]
+ * Protected: Admin only. Deletes a product safely.
+ */
+export async function DELETE(request, { params }) {
+  try {
+    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
+      return jsonError("Forbidden: Only administrators can delete products.", 403);
+    }
+
+    const { id } = await params;
+    if (!id) return jsonError("Product ID is required", 400);
+
+    const isMongoId = mongoose.Types.ObjectId.isValid(id);
+    const product = await findProductByIdentifier(
+      isMongoId ? { _id: id } : { slug: id },
+    );
+
+    if (!product) {
+      return jsonError("Product not found", 404);
+    }
+
+    await deleteProductById(product._id);
+
+    // Revalidate customer storefront cache immediately
+    try {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath(`/products/${product.slug}`);
+      revalidatePath(`/products/${product._id}`);
+      revalidatePath("/admin/products");
+    } catch (revalErr) {
+      console.warn("Revalidation warning on product deletion:", revalErr);
+    }
+
+    return jsonSuccess({
+      message: `Product "${product.name}" has been permanently removed`,
+      deletedId: product._id.toString(),
+    });
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Delete Product API Error]:", error);
+    return jsonError("Failed to delete product", 500);
+  }
+}

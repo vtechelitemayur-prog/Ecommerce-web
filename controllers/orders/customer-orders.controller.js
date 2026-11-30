@@ -1,0 +1,155 @@
+import { authenticateRequest } from "@/middleware/auth";
+import { jsonError, jsonSuccess } from "@/lib/api-response";
+import { validateCheckoutInput, validateCancelOrderInput } from "@/validators/orders";
+import {
+  verifyAndCalculateOrderData,
+  createOrder,
+  getCustomerOrders,
+  getOrderByIdOrNumber,
+  cancelCustomerOrder,
+} from "@/services/orders/orders.service";
+import { createStripeCheckoutSession } from "@/services/orders/stripe.service";
+
+/**
+ * POST /api/orders/checkout
+ * Authenticates customer, calculates server prices & stock, creates pending order & Stripe session
+ */
+export async function createCheckout(request) {
+  try {
+    // Authenticate if credentials are provided; allow guest checkout otherwise
+    const authResult = await authenticateRequest(request, { checkDatabase: false });
+    const userId = authResult.authenticated ? authResult.user.id : null;
+
+    const body = await request.json().catch(() => null);
+    const validationError = validateCheckoutInput(body);
+    if (validationError) {
+      return jsonError(validationError, 400);
+    }
+
+    const { items, address, paymentMethod = "stripe" } = body;
+
+    // 1. Calculate & verify order prices & stock strictly on server
+    const orderData = await verifyAndCalculateOrderData({
+      userId,
+      items,
+      address,
+      paymentMethod,
+    });
+
+    // 2. Create pending order in database
+    const order = await createOrder(orderData);
+
+    // 3. Create Stripe Checkout Session
+    const origin = request.headers.get("origin") || request.nextUrl?.origin;
+    const { sessionUrl, sessionId } = await createStripeCheckoutSession({
+      order,
+      origin,
+    });
+
+    return jsonSuccess(
+      {
+        orderId: order._id.toString(),
+        orderNumber: order.orderNumber,
+        checkoutUrl: sessionUrl,
+        sessionId,
+        order: order.toSafeObject(),
+      },
+      201
+    );
+  } catch (error) {
+    console.error("[Create Checkout Error]:", error);
+    return jsonError(error.message || "Failed to process checkout", 400);
+  }
+}
+
+/**
+ * GET /api/orders
+ * Returns paginated orders belonging to authenticated customer
+ */
+export async function listCustomerOrders(request) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    const { searchParams } = new URL(request.url);
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const status = searchParams.get("status") || undefined;
+
+    const data = await getCustomerOrders(authResult.user.id, { page, limit, status });
+    return jsonSuccess(data);
+  } catch (error) {
+    console.error("[List Customer Orders Error]:", error);
+    return jsonError(error.message || "Failed to retrieve orders", 500);
+  }
+}
+
+/**
+ * GET /api/orders/[id]
+ * Returns single order details (ownership protected)
+ */
+export async function getCustomerOrder(request, context) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    const params = await context.params;
+    const { id } = params;
+
+    const order = await getOrderByIdOrNumber(id);
+    if (!order) {
+      return jsonError("Order not found", 404);
+    }
+
+    // Ownership check: Customer can only view their own order; Admins can view any
+    const isOwner =
+      order.user &&
+      (order.user._id ? order.user._id.toString() : order.user.toString()) === authResult.user.id;
+    const isAdmin = authResult.user.role === "admin";
+
+    if (!isOwner && !isAdmin) {
+      return jsonError("You are not authorized to view this order", 403);
+    }
+
+    return jsonSuccess({ order: order.toSafeObject() });
+  } catch (error) {
+    console.error("[Get Customer Order Error]:", error);
+    return jsonError(error.message || "Failed to retrieve order", 500);
+  }
+}
+
+/**
+ * POST /api/orders/[id]/cancel
+ * Customer cancels their eligible pending/confirmed order
+ */
+export async function cancelOrder(request, context) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+
+    const params = await context.params;
+    const { id } = params;
+
+    const body = await request.json().catch(() => ({}));
+    const validationError = validateCancelOrderInput(body);
+    if (validationError) {
+      return jsonError(validationError, 400);
+    }
+
+    const updatedOrder = await cancelCustomerOrder(id, authResult.user.id, body.reason);
+    return jsonSuccess({
+      message: "Order cancelled successfully. Any reserved inventory has been restored.",
+      order: updatedOrder,
+    });
+  } catch (error) {
+    console.error("[Cancel Order Error]:", error);
+    const status = error.status || 400;
+    return jsonError(error.message || "Failed to cancel order", status);
+  }
+}

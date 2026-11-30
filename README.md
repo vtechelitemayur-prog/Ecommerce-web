@@ -1,5 +1,23 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## Backend architecture
+
+The backend uses Next.js App Router Route Handlers; it does not use Express.
+
+- `app/api/` keeps the public API URLs and delegates each handler to a controller.
+- `controllers/` handles requests, responses, and HTTP status codes.
+- `services/` contains authentication, user, refresh-session, and product operations.
+- `models/` contains the Mongoose `User`, `RefreshSession`, and `Product` models.
+- `middleware/auth.js` authenticates requests and checks roles.
+- `validators/` validates auth and product inputs.
+- `lib/` contains shared MongoDB, JWT, Cloudinary, and API response utilities.
+- `utils/` contains data serialization helpers; `constants/` contains auth constants.
+
+Existing API routes include `/api/auth/*`, `/api/products`, `/api/products/[id]`,
+`/api/admin/check`, and `/api/upload`. Product categories are currently stored
+as strings on products. Category APIs/models and blog functionality are not
+implemented yet.
+
 ## Getting Started
 
 First, run the development server:
