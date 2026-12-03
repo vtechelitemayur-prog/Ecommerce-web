@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Search, X, Star, ArrowRight, TrendingUp, Tag } from "lucide-react";
 import { products as staticProducts, categories } from "@/data/products";
+import { Badge, Button } from "@/components/ui";
 
 const POPULAR_SEARCHES = [
   "Linen Blazer",
@@ -206,9 +207,9 @@ export default function AutoSearch({ isOpen, onClose }) {
                               {product.category}
                             </span>
                             {product.bestseller && (
-                              <span className="text-[9px] bg-[#606B45] text-white px-1.5 py-0.5 rounded-full font-medium">
+                              <Badge variant="primary" size="xs">
                                 Best Seller
-                              </span>
+                              </Badge>
                             )}
                           </div>
                           <h4 className="text-xs sm:text-sm font-medium text-[#292D22] group-hover:text-[#606B45] transition-colors truncate">
@@ -240,13 +241,15 @@ export default function AutoSearch({ isOpen, onClose }) {
                 </div>
 
                 {matchingProducts.length > 6 && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="subtle"
+                    size="sm"
+                    fullWidth
                     onClick={handleSubmit}
-                    className="w-full mt-2 py-2.5 text-center text-xs font-medium text-[#606B45] hover:bg-[#F7F5EC] rounded-xl transition-colors border border-[#EAE6D8]"
+                    className="mt-2 text-[#606B45]"
                   >
                     See all {matchingProducts.length} results for &ldquo;{query}&rdquo; →
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : (

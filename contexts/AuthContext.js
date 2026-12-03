@@ -6,8 +6,10 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from "react";
 import { useCart } from "./CartContext";
+import { userHasAdminPermission } from "@/lib/admin-permissions";
 
 const AuthContext = createContext(null);
 
@@ -16,6 +18,9 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [accessToken, setAccessToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const logoutRequestRef = useRef(null);
+  const refreshRequestRef = useRef(null);
 
   // Helper to store access token in memory & update user
   const setAuthData = useCallback((token, userData) => {
@@ -23,32 +28,87 @@ export function AuthProvider({ children }) {
     setUser(userData);
   }, []);
 
+  const refreshSession = useCallback(() => {
+    if (refreshRequestRef.current) {
+      return refreshRequestRef.current;
+    }
+
+    const performRefresh = async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const res = await fetch("/api/auth/refresh", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+        });
+        const data = await res.json();
+
+        if (
+          res.status === 409 &&
+          data.code === "REFRESH_ALREADY_ROTATED" &&
+          attempt === 0
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          continue;
+        }
+
+        if (!res.ok || !data.success || !data.accessToken || !data.user) {
+          return {
+            success: false,
+            status: res.status,
+            error: data.error || "Could not restore the session",
+          };
+        }
+
+        setAuthData(data.accessToken, data.user);
+        return {
+          success: true,
+          accessToken: data.accessToken,
+          user: data.user,
+        };
+      }
+
+      return { success: false, error: "Could not restore the session" };
+    };
+
+    const request = (async () => {
+      if (typeof navigator !== "undefined" && navigator.locks?.request) {
+        return navigator.locks.request(
+          "mayur-poshak-auth-refresh",
+          performRefresh,
+        );
+      }
+
+      return performRefresh();
+    })();
+
+    const sharedRequest = request.finally(() => {
+      if (refreshRequestRef.current === sharedRequest) {
+        refreshRequestRef.current = null;
+      }
+    });
+    refreshRequestRef.current = sharedRequest;
+    return sharedRequest;
+  }, [setAuthData]);
+
   // Attempt to restore session on initial load via HttpOnly refresh cookie
   const restoreSession = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setAuthData(data.accessToken, data.user);
-
-        if (data.success && data.accessToken) {
-          setAuthData(data.accessToken, data.user);
-        }
-      } else {
-        // No active session or expired
+      const result = await refreshSession();
+      if (!result.success) {
         setUser(null);
         setAccessToken(null);
+        return false;
       }
+      return true;
     } catch (err) {
       console.warn("Could not restore session:", err.message);
+      setUser(null);
+      setAccessToken(null);
+      return false;
     } finally {
       setIsLoading(false);
     }
-  }, [setAuthData]);
+  }, [refreshSession]);
 
   useEffect(() => {
     restoreSession();
@@ -127,18 +187,32 @@ export function AuthProvider({ children }) {
   /**
    * Logout handler
    */
-  const logout = useCallback(async () => {
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-      });
-    } catch (e) {
-      console.error("Logout network error:", e);
-    } finally {
-      setUser(null);
-      setAccessToken(null);
-      showToast("You have been signed out.", "info", "Signed Out");
+  const logout = useCallback(() => {
+    if (logoutRequestRef.current) {
+      return logoutRequestRef.current;
     }
+
+    setIsLoggingOut(true);
+    setUser(null);
+    setAccessToken(null);
+
+    const request = (async () => {
+      try {
+        const res = await fetch("/api/auth/logout", { method: "POST" });
+        if (!res.ok) {
+          throw new Error(`Logout failed with status ${res.status}`);
+        }
+      } catch (error) {
+        console.error("Logout request failed:", error);
+      } finally {
+        logoutRequestRef.current = null;
+        setIsLoggingOut(false);
+        showToast("You have been signed out.", "info", "Signed Out");
+      }
+    })();
+
+    logoutRequestRef.current = request;
+    return request;
   }, [showToast]);
 
   /**
@@ -157,23 +231,15 @@ export function AuthProvider({ children }) {
       let res = await fetch(url, { ...options, headers });
 
       // If access token expired, attempt one refresh rotation
-      if (res.status === 401) {
-        const refreshRes = await fetch("/api/auth/refresh", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-        });
+      if (res.status === 401 && !logoutRequestRef.current) {
+        const refreshResult = await refreshSession();
+        if (refreshResult.success) {
+          currentToken = refreshResult.accessToken;
 
-        if (refreshRes.ok) {
-          const refreshData = await refreshRes.json();
-          if (refreshData.success && refreshData.accessToken) {
-            currentToken = refreshData.accessToken;
-            setAuthData(refreshData.accessToken, refreshData.user);
-
-            // Retry original request with fresh token
-            const retryHeaders = new Headers(options.headers || {});
-            retryHeaders.set("Authorization", `Bearer ${currentToken}`);
-            res = await fetch(url, { ...options, headers: retryHeaders });
-          }
+          // Retry original request with fresh token
+          const retryHeaders = new Headers(options.headers || {});
+          retryHeaders.set("Authorization", `Bearer ${currentToken}`);
+          res = await fetch(url, { ...options, headers: retryHeaders });
         } else {
           // Refresh also failed - user must sign in again
           setUser(null);
@@ -183,20 +249,39 @@ export function AuthProvider({ children }) {
 
       return res;
     },
-    [accessToken, setAuthData],
+    [accessToken, refreshSession],
+  );
+
+  const refreshCurrentUser = useCallback(async () => {
+    const response = await authFetch("/api/auth/me");
+    const data = await response.json();
+    if (!response.ok || !data.success || !data.user) {
+      throw new Error(data.error || "Could not refresh account permissions");
+    }
+    setUser(data.user);
+    return data.user;
+  }, [authFetch]);
+
+  const hasPermission = useCallback(
+    (permission) => userHasAdminPermission(user, permission),
+    [user],
   );
 
   const value = {
     user,
     accessToken,
     isLoading,
+    isLoggingOut,
     isAuthenticated: !!user,
     role: user?.role || null,
     isAdmin: user?.role === "admin",
+    isSuperAdmin: user?.isSuperAdmin === true,
+    hasPermission,
     login,
     register,
     logout,
     restoreSession,
+    refreshCurrentUser,
     authFetch,
   };
 

@@ -1,6 +1,8 @@
 import { verifyAccessToken } from "@/lib/jwt";
 import connectDB from "@/lib/db";
 import User from "@/models/User";
+import { buildUserAccess } from "@/services/rbac/roles.service";
+import { userHasAdminPermission } from "@/lib/admin-permissions";
 
 export function extractAccessToken(request) {
   const authHeader = request.headers.get("authorization");
@@ -18,10 +20,7 @@ export function extractAccessToken(request) {
   return null;
 }
 
-export async function authenticateRequest(
-  request,
-  options = { checkDatabase: true },
-) {
+export async function authenticateRequest(request) {
   const token = extractAccessToken(request);
 
   if (!token) {
@@ -43,43 +42,37 @@ export async function authenticateRequest(
     };
   }
 
-  if (options.checkDatabase) {
-    await connectDB();
-    const dbUser = await User.findById(decoded.userId)
-      .select("-password")
-      .lean();
-    if (!dbUser) {
-      return {
-        authenticated: false,
-        status: 401,
-        error: "User account no longer exists.",
-      };
-    }
-
+  await connectDB();
+  const dbUser = await User.findById(decoded.userId)
+    .select("-password")
+    .lean();
+  if (!dbUser) {
     return {
-      authenticated: true,
-      user: {
-        id: dbUser._id.toString(),
-        name: dbUser.name,
-        email: dbUser.email,
-        role: dbUser.role,
-        createdAt: dbUser.createdAt,
-      },
+      authenticated: false,
+      status: 401,
+      error: "User account no longer exists.",
+    };
+  }
+
+  if (dbUser.isActive === false) {
+    return {
+      authenticated: false,
+      status: 401,
+      error: "User account is inactive.",
     };
   }
 
   return {
     authenticated: true,
-    user: {
-      id: decoded.userId,
-      role: decoded.role || "customer",
-      email: decoded.email,
-      name: decoded.name,
-    },
+    user: await buildUserAccess(dbUser),
   };
 }
 
 export function hasRole(user, ...allowedRoles) {
   if (!user || !user.role) return false;
   return allowedRoles.includes(user.role);
+}
+
+export function hasPermission(user, permission) {
+  return userHasAdminPermission(user, permission);
 }

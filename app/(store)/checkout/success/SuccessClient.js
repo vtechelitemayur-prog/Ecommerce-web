@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
-import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import {
@@ -10,83 +9,201 @@ import {
   ArrowRight,
   ShoppingBag,
   MapPin,
-  Clock,
   ShieldCheck,
-  AlertCircle,
 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { Alert, Badge, Button, Card } from "@/components/ui";
+import { LoadingState } from "@/components/feedback";
 
 export default function SuccessClient() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("order_id");
-  const sessionId = searchParams.get("session_id");
 
   const { clearCart } = useCart();
-  const { authFetch } = useAuth();
+  const { authFetch, isLoading: authLoading } = useAuth();
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const orderRequestRef = useRef(null);
+  const completedOrderIdRef = useRef(null);
 
   useEffect(() => {
-    // Clear cart immediately on arriving at verified success page
     clearCart();
 
-    async function fetchOrderDetails() {
-      if (!orderId) {
-        setLoading(false);
-        return;
-      }
+    let cancelled = false;
+    const previousRequest = orderRequestRef.current;
+    if (previousRequest && previousRequest.orderId !== orderId) {
+      previousRequest.controller.abort();
+      orderRequestRef.current = null;
+      completedOrderIdRef.current = null;
+    }
 
-      try {
-        const res = await authFetch(`/api/orders/${orderId}`);
+    if (authLoading) {
+      setLoading(true);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!orderId) {
+      setOrder(null);
+      setError("Order reference is missing. Please check your orders.");
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (completedOrderIdRef.current === orderId) {
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoading(true);
+    setError(null);
+
+    let request = orderRequestRef.current;
+    if (!request || request.orderId !== orderId) {
+      const controller = new AbortController();
+      request = {
+        orderId,
+        controller,
+        subscribers: 0,
+        settled: false,
+        promise: null,
+      };
+      request.promise = (async () => {
+        const res = await authFetch(`/api/orders/${orderId}`, {
+          signal: controller.signal,
+        });
         const data = await res.json();
 
         if (res.ok && data.success && data.order) {
-          setOrder(data.order);
+          return { order: data.order };
+        }
+
+        return {
+          error: data.error || "Could not retrieve order details",
+        };
+      })();
+      orderRequestRef.current = request;
+      request.promise.then(
+        (result) => {
+          request.settled = true;
+          if (result.error && orderRequestRef.current === request) {
+            orderRequestRef.current = null;
+          }
+        },
+        () => {
+          request.settled = true;
+          if (orderRequestRef.current === request) {
+            orderRequestRef.current = null;
+          }
+        },
+      );
+    }
+
+    request.subscribers += 1;
+
+    async function fetchOrderDetails() {
+      try {
+        const result = await request.promise;
+        if (cancelled) return;
+
+        if (result.order) {
+          completedOrderIdRef.current = orderId;
+          setOrder(result.order);
+          setError(null);
         } else {
-          setError(data.error || "Could not retrieve order details");
+          setOrder(null);
+          setError(result.error);
         }
       } catch (err) {
+        if (cancelled || err?.name === "AbortError") return;
+        setOrder(null);
         setError(err.message || "Failed to load order");
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
     fetchOrderDetails();
-  }, [orderId, clearCart, authFetch]);
+
+    return () => {
+      cancelled = true;
+      request.subscribers -= 1;
+      queueMicrotask(() => {
+        if (
+          request.subscribers === 0 &&
+          !request.settled &&
+          orderRequestRef.current === request
+        ) {
+          request.controller.abort();
+          orderRequestRef.current = null;
+        }
+      });
+    };
+  }, [authFetch, authLoading, clearCart, orderId]);
 
   if (loading) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center bg-[#F7F5EC] px-4">
-        <div className="w-10 h-10 border-3 border-[#606B45] border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-sm text-[#77796D] font-medium">Verifying your payment and preparing your receipt...</p>
-      </div>
+      <LoadingState
+        message="Verifying your payment and preparing your receipt..."
+        className="min-h-[75vh] bg-[#F7F5EC]"
+      />
     );
   }
 
   return (
     <div className="min-h-[85vh] bg-[#F7F5EC] py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-2xl mx-auto space-y-6">
-        {/* Success Card Header */}
-        <div className="bg-white rounded-3xl border border-[#EAE6D8] p-8 sm:p-10 text-center shadow-xs">
+        {/* Success / Status Card Header */}
+        <Card radius="xl" padding="lg" className="sm:p-10 text-center shadow-xs">
           <div className="w-18 h-18 bg-[#606B45] text-white rounded-full flex items-center justify-center mx-auto mb-5 shadow-sm">
             <CheckCircle className="w-10 h-10 stroke-[2.5]" />
           </div>
 
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold tracking-wider uppercase bg-[#F7F5EC] border border-[#EAE6D8] text-[#606B45] mb-3">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Payment Authorized & Confirmed
-          </span>
+          <Badge
+            variant={
+              order?.paymentStatus === "paid"
+                ? "success"
+                : order?.paymentStatus === "failed"
+                ? "danger"
+                : "subtle"
+            }
+            size="md"
+            className="uppercase tracking-wider mb-3"
+            icon={<ShieldCheck className="w-3.5 h-3.5" />}
+          >
+            {order?.paymentStatus === "paid"
+              ? "Payment Confirmed"
+              : order?.paymentMethod === "cod"
+              ? "Cash on Delivery Placed"
+              : order?.paymentStatus === "failed"
+              ? "Payment Not Completed"
+              : "Order Received — Confirming Payment"}
+          </Badge>
 
           <h1 className="text-2xl sm:text-3xl font-heading font-semibold text-[#292D22]">
-            Thank You For Your Order!
+            {order?.paymentStatus === "failed"
+              ? "Payment Requires Attention"
+              : "Thank You For Your Order!"}
           </h1>
 
           <p className="text-sm text-[#77796D] max-w-md mx-auto mt-2 leading-relaxed">
-            Your payment has been securely processed with Stripe. We have received your order and are preparing it for delivery.
+            {order?.paymentStatus === "paid"
+              ? "Your payment has been confirmed via Stripe. We have received your order and are preparing it for delivery."
+              : order?.paymentMethod === "cod"
+              ? "Your Cash on Delivery order has been recorded and is queued for confirmation."
+              : order?.paymentStatus === "failed"
+              ? "Your payment was not captured. Please review your order status or place a new order."
+              : "Your order has been received and we are awaiting payment confirmation from Stripe. Check your order status below shortly."}
           </p>
 
           {order && (
@@ -100,11 +217,13 @@ export default function SuccessClient() {
               </span>
             </div>
           )}
-        </div>
+        </Card>
+
+        {error && <Alert variant="warning">{error}</Alert>}
 
         {/* Order Details Preview */}
         {order && (
-          <div className="bg-white rounded-3xl border border-[#EAE6D8] p-6 sm:p-8 space-y-6 shadow-xs">
+          <Card radius="xl" padding="lg" className="space-y-6 shadow-xs">
             <h2 className="text-base font-semibold text-[#292D22] flex items-center gap-2 pb-4 border-b border-[#EAE6D8]">
               <Package className="w-4 h-4 text-[#606B45]" />
               Order Summary
@@ -188,31 +307,37 @@ export default function SuccessClient() {
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           {order && (
-            <Link
+            <Button
               href={`/orders/${order._id}`}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#606B45] hover:bg-[#414B30] text-white text-xs font-semibold text-center transition-colors shadow-xs flex items-center justify-center gap-2"
+              size="md"
+              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+              className="w-full sm:w-auto"
             >
-              Track Order Status <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+              Track Order Status
+            </Button>
           )}
-          <Link
+          <Button
             href="/orders"
-            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-white hover:bg-[#F7F5EC] border border-[#EAE6D8] text-[#292D22] text-xs font-semibold text-center transition-colors"
+            variant="outline"
+            size="md"
+            className="w-full sm:w-auto"
           >
             View All Orders
-          </Link>
-          <Link
+          </Button>
+          <Button
             href="/products"
-            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-white hover:bg-[#F7F5EC] border border-[#EAE6D8] text-[#77796D] hover:text-[#292D22] text-xs font-medium text-center transition-colors"
+            variant="outline"
+            size="md"
+            className="w-full sm:w-auto text-[#77796D]"
           >
             Continue Shopping
-          </Link>
+          </Button>
         </div>
       </div>
     </div>

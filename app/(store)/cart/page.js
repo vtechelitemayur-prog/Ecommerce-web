@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, Suspense } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ShoppingBag,
-  ArrowLeft,
   ArrowRight,
   Trash2,
   ShoppingCart,
@@ -15,6 +13,9 @@ import {
 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import CartItem from "@/components/cart/CartItem";
+import { Button, Card, Progress } from "@/components/ui";
+import { Container, PageHeader } from "@/components/layout";
+import { EmptyState, LoadingState } from "@/components/feedback";
 
 function CartContent() {
   const { cartItems, clearCart, cartTotal, isLoaded, openCheckout, showToast } =
@@ -33,34 +34,27 @@ function CartContent() {
   const freeShippingProgress = Math.min(100, (cartTotal / 150) * 100);
 
   if (!isLoaded) {
-    return (
-      <div className="min-h-screen bg-[#F7F5EC] flex items-center justify-center px-4">
-        <div className="animate-spin w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full" />
-      </div>
-    );
+    return <LoadingState fullScreen message="" />;
   }
 
   if (cartItems.length === 0) {
     return (
       <div className="min-h-[75vh] bg-[#F7F5EC] flex items-center justify-center px-4">
-        <div className="mp-card p-8 sm:p-12 text-center max-w-md w-full">
-          <div className="w-20 h-20 bg-[#F7F5EC] border border-[#EAE6D8] rounded-full flex items-center justify-center mx-auto mb-5">
-            <ShoppingCart className="w-9 h-9 text-[#858E69]" />
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold text-[#292D22] mb-2">
-            Your bag is empty
-          </h1>
-          <p className="text-[#77796D] text-sm mb-7 leading-relaxed">
-            Looks like you haven&apos;t added any pieces yet. Explore our latest curated collection to get started.
-          </p>
-          <Link
-            href="/products"
-            className="mp-btn-primary inline-flex items-center justify-center gap-2 px-7 py-3.5 text-sm"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            Start Shopping
-          </Link>
-        </div>
+        <EmptyState
+          className="max-w-md w-full p-8 sm:p-12"
+          icon={<ShoppingCart className="w-8 h-8" />}
+          title="Your bag is empty"
+          description="Looks like you haven't added any pieces yet. Explore our latest curated collection to get started."
+          action={
+            <Button
+              href="/products"
+              size="lg"
+              leftIcon={<ShoppingBag className="w-4 h-4" />}
+            >
+              Start Shopping
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -69,41 +63,27 @@ function CartContent() {
 
   return (
     <div className="min-h-screen bg-[#F7F5EC] pb-16">
-      {/* Page Header */}
-      <div className="bg-white border-b border-[#EAE6D8]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <Link
-            href="/products"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#77796D] hover:text-[#292D22] transition-colors mb-3"
+      <PageHeader
+        backHref="/products"
+        backLabel="Continue Shopping"
+        title="Shopping Bag"
+        subtitle={`${totalItems} item${totalItems !== 1 ? "s" : ""} ready for checkout`}
+        actions={
+          <Button
+            variant="danger-outline"
+            size="sm"
+            onClick={() => {
+              clearCart();
+              showToast("Shopping bag cleared", "info");
+            }}
+            leftIcon={<Trash2 className="w-3.5 h-3.5" />}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Continue Shopping
-          </Link>
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-semibold text-[#292D22]">
-                Shopping Bag
-              </h1>
-              <p className="text-[#77796D] text-sm mt-1">
-                {totalItems} item{totalItems !== 1 ? "s" : ""} ready for checkout
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                clearCart();
-                showToast("Shopping bag cleared", "info");
-              }}
-              className="flex items-center gap-1.5 text-xs font-medium text-[#77796D] hover:text-red-500 transition-colors px-3.5 py-2 rounded-xl border border-[#EAE6D8] hover:border-red-200 hover:bg-red-50"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Clear Bag
-            </button>
-          </div>
-        </div>
-      </div>
+            Clear Bag
+          </Button>
+        }
+      />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <Container className="py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Cart Items */}
           <div className="lg:col-span-8 space-y-4">
@@ -114,7 +94,7 @@ function CartContent() {
 
           {/* Order Summary Card */}
           <div className="lg:col-span-4">
-            <div className="bg-white rounded-2xl border border-[#EAE6D8] shadow-sm p-6 sticky top-28">
+            <Card padding="md" className="shadow-sm sticky top-28">
               <h2 className="text-lg font-semibold text-[#292D22] mb-4">
                 Order Summary
               </h2>
@@ -131,12 +111,10 @@ function CartContent() {
                     {Math.round(freeShippingProgress)}%
                   </span>
                 </div>
-                <div className="w-full h-2 bg-[#EAE6D8] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#606B45] rounded-full transition-all duration-300"
-                    style={{ width: `${freeShippingProgress}%` }}
-                  />
-                </div>
+                <Progress
+                  value={freeShippingProgress}
+                  label="Free shipping threshold progress"
+                />
               </div>
 
               <div className="space-y-3 text-sm">
@@ -176,21 +154,23 @@ function CartContent() {
               </div>
 
               <div className="mt-6 space-y-2.5">
-                <Link
+                <Button
                   href="/checkout"
-                  className="mp-btn-primary w-full py-3.5 text-sm flex items-center justify-center gap-2 shadow-sm"
+                  size="lg"
+                  fullWidth
+                  rightIcon={<ArrowRight className="w-4 h-4" />}
                 >
-                  <span>Proceed to Checkout</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
+                  Proceed to Checkout
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="md"
+                  fullWidth
                   onClick={openCheckout}
-                  className="mp-btn-outline w-full py-3 text-xs flex items-center justify-center gap-2"
                 >
                   Quick Checkout Drawer
-                </button>
+                </Button>
               </div>
 
               {/* Trust Guarantees */}
@@ -208,23 +188,17 @@ function CartContent() {
                   <span>30-day complimentary returns & exchanges</span>
                 </div>
               </div>
-            </div>
+            </Card>
           </div>
         </div>
-      </div>
+      </Container>
     </div>
   );
 }
 
 export default function CartPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#F7F5EC] flex items-center justify-center">
-          <div className="animate-spin w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full" />
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingState fullScreen message="" />}>
       <CartContent />
     </Suspense>
   );

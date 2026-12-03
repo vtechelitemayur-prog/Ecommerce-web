@@ -3,7 +3,7 @@ import { jsonError, jsonSuccess } from "@/lib/api-response";
 
 export async function GET(request) {
   try {
-    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    const authResult = await authenticateRequest(request);
 
     if (!authResult.authenticated) {
       return jsonError(authResult.error, authResult.status);

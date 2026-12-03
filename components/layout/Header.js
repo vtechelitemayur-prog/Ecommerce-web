@@ -18,10 +18,13 @@ import {
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 import AutoSearch from "@/components/products/AutoSearch";
+import { getAdminLandingRoute } from "@/lib/admin-permissions";
+import { Avatar, Badge } from "@/components/ui";
 
 export default function Header() {
   const { cartCount, wishlistCount, openCheckout, openWishlist } = useCart();
-  const { user, isAuthenticated, logout, isAdmin } = useAuth();
+  const { user, isAuthenticated, logout, isAdmin, hasPermission } = useAuth();
+  const adminLandingRoute = getAdminLandingRoute(user) || "/admin";
   const pathname = usePathname();
 
   const [isScrolled, setIsScrolled] = useState(false);
@@ -175,16 +178,14 @@ export default function Header() {
                     onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                     className="flex items-center gap-2 px-3 py-1.5 bg-white/80 hover:bg-white border border-[#EAE6D8] hover:border-[#606B45] rounded-xl transition-all text-xs text-[#292D22]"
                   >
-                    <div className="w-6 h-6 rounded-lg bg-[#606B45] text-white flex items-center justify-center text-[11px] font-bold">
-                      {user.name?.charAt(0)?.toUpperCase() || "U"}
-                    </div>
+                    <Avatar name={user.name || "User"} size="xs" />
                     <span className="max-w-[80px] truncate font-medium">
                       {user.name?.split(" ")[0]}
                     </span>
                     {isAdmin && (
-                      <span className="bg-[#414B30] text-white text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase">
+                      <Badge variant="dark" size="xs" className="uppercase rounded">
                         Admin
-                      </span>
+                      </Badge>
                     )}
                   </button>
 
@@ -212,22 +213,39 @@ export default function Header() {
                       </Link>
                       {isAdmin && (
                         <>
-                          <Link
-                            href="/admin/orders"
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="flex items-center gap-2 px-3.5 py-2 text-[#414B30] font-semibold hover:bg-[#F7F5EC] transition-colors"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" />
-                            Order Manager
-                          </Link>
-                          <Link
-                            href="/admin/products"
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="flex items-center gap-2 px-3.5 py-2 text-[#414B30] font-semibold hover:bg-[#F7F5EC] transition-colors"
-                          >
-                            <Package className="w-3.5 h-3.5 text-[#606B45]" />
-                            Product Manager
-                          </Link>
+                          {hasPermission("dashboard.view") && (
+                            <Link
+                              href="/admin"
+                              prefetch={false}
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="flex items-center gap-2 px-3.5 py-2 text-[#414B30] font-semibold hover:bg-[#F7F5EC] transition-colors"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#606B45]" />
+                              Admin Dashboard
+                            </Link>
+                          )}
+                          {hasPermission("orders.view") && (
+                            <Link
+                              href="/admin/orders"
+                              prefetch={false}
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="flex items-center gap-2 px-3.5 py-2 text-[#414B30] font-semibold hover:bg-[#F7F5EC] transition-colors"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" />
+                              Order Manager
+                            </Link>
+                          )}
+                          {hasPermission("products.view") && (
+                            <Link
+                              href="/admin/products"
+                              prefetch={false}
+                              onClick={() => setIsUserMenuOpen(false)}
+                              className="flex items-center gap-2 px-3.5 py-2 text-[#414B30] font-semibold hover:bg-[#F7F5EC] transition-colors"
+                            >
+                              <Package className="w-3.5 h-3.5 text-[#606B45]" />
+                              Product Manager
+                            </Link>
+                          )}
                         </>
                       )}
                       <button
@@ -414,9 +432,7 @@ export default function Header() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between px-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-[#606B45] text-white flex items-center justify-center text-xs font-bold">
-                      {user.name?.charAt(0)?.toUpperCase()}
-                    </div>
+                    <Avatar name={user.name || "User"} size="xs" className="w-7 h-7" />
                     <div>
                       <p className="text-xs font-semibold text-[#292D22] truncate max-w-[140px]">
                         {user.name}
@@ -426,29 +442,44 @@ export default function Header() {
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] font-semibold bg-[#EAE6D8] text-[#414B30] px-2 py-0.5 rounded">
+                  <Badge variant="subtle" size="xs" className="bg-[#EAE6D8]">
                     {user.role}
-                  </span>
+                  </Badge>
                 </div>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   {isAdmin && (
                     <>
                       <Link
-                        href="/admin/orders"
+                        href={adminLandingRoute}
+                        prefetch={false}
                         onClick={() => setIsMobileMenuOpen(false)}
                         className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#414B30] bg-[#F7F5EC] border border-[#EAE6D8] py-2.5 rounded-xl transition-colors"
                       >
-                        <ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" />
-                        Orders
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#606B45]" />
+                        Admin
                       </Link>
-                      <Link
-                        href="/admin/products"
-                        onClick={() => setIsMobileMenuOpen(false)}
-                        className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#414B30] bg-[#F7F5EC] border border-[#EAE6D8] py-2.5 rounded-xl transition-colors"
-                      >
-                        <Package className="w-3.5 h-3.5 text-[#606B45]" />
-                        Products
-                      </Link>
+                      {hasPermission("orders.view") && (
+                        <Link
+                          href="/admin/orders"
+                          prefetch={false}
+                          onClick={() => setIsMobileMenuOpen(false)}
+                          className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#414B30] bg-[#F7F5EC] border border-[#EAE6D8] py-2.5 rounded-xl transition-colors"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" />
+                          Orders
+                        </Link>
+                      )}
+                      {hasPermission("products.view") && (
+                        <Link
+                          href="/admin/products"
+                          prefetch={false}
+                          onClick={() => setIsMobileMenuOpen(false)}
+                          className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#414B30] bg-[#F7F5EC] border border-[#EAE6D8] py-2.5 rounded-xl transition-colors"
+                        >
+                          <Package className="w-3.5 h-3.5 text-[#606B45]" />
+                          Products
+                        </Link>
+                      )}
                     </>
                   )}
                   <Link

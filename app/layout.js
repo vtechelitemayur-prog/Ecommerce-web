@@ -1,11 +1,7 @@
 import { Poppins, Inter } from "next/font/google";
 import "./globals.css";
-import Header from "@/components/layout/Header";
-import Footer from "@/components/layout/Footer";
 import { CartProvider } from "@/contexts/CartContext";
 import { AuthProvider } from "@/contexts/AuthContext";
-import CheckoutDrawer from "@/components/checkout/CheckoutDrawer";
-import WishlistModal from "@/components/cart/WishlistModal";
 import ToastContainer from "@/components/feedback/Toast";
 
 const poppins = Poppins({
@@ -34,11 +30,7 @@ export default function RootLayout({ children }) {
       <body className={inter.className}>
         <CartProvider>
           <AuthProvider>
-            <Header />
-            <main className="pt-[96px] min-h-screen">{children}</main>
-            <Footer />
-            <CheckoutDrawer />
-            <WishlistModal />
+            {children}
             <ToastContainer />
           </AuthProvider>
         </CartProvider>

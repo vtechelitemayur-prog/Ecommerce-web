@@ -1,6 +1,5 @@
-import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
-import { USER_ROLES } from "@/constants/auth";
 
 /**
  * GET /api/admin/check
@@ -9,7 +8,7 @@ import { USER_ROLES } from "@/constants/auth";
  */
 export async function GET(request) {
   try {
-    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    const authResult = await authenticateRequest(request);
 
     if (!authResult.authenticated) {
       return jsonError(authResult.error, authResult.status);
@@ -18,11 +17,10 @@ export async function GET(request) {
     const { user } = authResult;
 
     // RBAC check: verify admin role
-    if (!hasRole(user, USER_ROLES.ADMIN)) {
+    if (!hasPermission(user, "dashboard.view")) {
       return jsonError(
-        "Forbidden: You do not have permission to access admin resources.",
+        "Forbidden: You do not have permission to view the dashboard.",
         403,
-        { requiredRole: USER_ROLES.ADMIN, currentRole: user.role }
       );
     }
 

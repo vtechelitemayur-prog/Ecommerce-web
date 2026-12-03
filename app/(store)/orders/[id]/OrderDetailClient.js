@@ -10,17 +10,18 @@ import {
   Calendar,
   CreditCard,
   MapPin,
-  Clock,
   CheckCircle2,
   Truck,
-  ShieldCheck,
   AlertTriangle,
   XCircle,
   ShoppingBag,
-  RotateCcw,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
+import { getOrderStatusMeta } from "@/lib/order-status";
+import { Alert, Badge, Button, Card, FormField, Modal, Textarea } from "@/components/ui";
+import { Container } from "@/components/layout";
+import { FormActions } from "@/components/forms";
 
 const TRACKING_STEPS = [
   { key: "pending", label: "Placed", desc: "Awaiting payment" },
@@ -102,36 +103,31 @@ export default function OrderDetailClient({ params }) {
 
   if (authLoading || (loading && !order)) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center bg-[#F7F5EC]">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-[#77796D]">Loading order details...</p>
-        </div>
-      </div>
+      <LoadingState
+        message="Loading order details..."
+        className="min-h-[75vh] bg-[#F7F5EC]"
+      />
     );
   }
 
   if (error || !order) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center bg-[#F7F5EC] px-4">
-        <div className="bg-white rounded-3xl border border-[#EAE6D8] p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <h2 className="text-lg font-semibold text-[#292D22]">Unable to load order</h2>
-          <p className="text-xs text-[#77796D]">{error || "The requested order could not be found."}</p>
-          <Link
-            href="/orders"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#606B45] text-white text-xs font-semibold hover:bg-[#414B30] transition-colors"
-          >
-            Back to Orders
-          </Link>
-        </div>
+      <div className="min-h-[75vh] bg-[#F7F5EC]">
+        <ErrorState
+          title="Unable to load order"
+          description={error || "The requested order could not be found."}
+          action={
+            <Button href="/orders" size="sm">
+              Back to Orders
+            </Button>
+          }
+        />
       </div>
     );
   }
 
   const isCancelled = order.orderStatus === "cancelled";
+  const statusMeta = getOrderStatusMeta(order.orderStatus);
   const statusOrderMap = {
     pending: 0,
     confirmed: 1,
@@ -151,8 +147,8 @@ export default function OrderDetailClient({ params }) {
   });
 
   return (
-    <div className="min-h-[85vh] bg-[#F7F5EC] py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <div className="min-h-[85vh] bg-[#F7F5EC] py-10">
+      <Container size="md" className="space-y-6">
         {/* Navigation & Header */}
         <div className="space-y-3">
           <Link
@@ -168,17 +164,13 @@ export default function OrderDetailClient({ params }) {
                 <h1 className="text-2xl sm:text-3xl font-heading font-semibold text-[#292D22]">
                   Order {order.orderNumber}
                 </h1>
-                <span
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                    isCancelled
-                      ? "bg-red-50 text-red-700 border border-red-200"
-                      : order.orderStatus === "delivered"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-[#F7F5EC] text-[#606B45] border border-[#EAE6D8]"
-                  }`}
+                <Badge
+                  variant={statusMeta.variant}
+                  size="md"
+                  className="uppercase tracking-wider"
                 >
-                  {order.orderStatus}
-                </span>
+                  {statusMeta.label}
+                </Badge>
               </div>
               <p className="text-xs text-[#77796D] mt-1 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5" /> Placed on {formattedDate}
@@ -186,13 +178,15 @@ export default function OrderDetailClient({ params }) {
             </div>
 
             {canCancel && (
-              <button
-                type="button"
+              <Button
+                variant="danger-outline"
+                size="sm"
                 onClick={() => setIsCancelModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-red-200 hover:border-red-400 bg-white hover:bg-red-50/50 text-xs font-semibold text-red-600 transition-colors self-start sm:self-auto"
+                leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                className="self-start sm:self-auto"
               >
-                <XCircle className="w-3.5 h-3.5" /> Cancel Order
-              </button>
+                Cancel Order
+              </Button>
             )}
           </div>
         </div>
@@ -400,58 +394,52 @@ export default function OrderDetailClient({ params }) {
             </div>
           </div>
         </div>
-      </div>
+      </Container>
 
       {/* Cancellation Modal Dialog */}
-      {isCancelModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#292D22]/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-[#EAE6D8] p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-[#292D22]">Cancel Order #{order.orderNumber}?</h3>
-                <p className="text-xs text-[#77796D]">
-                  This action is permanent and cannot be undone.
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#292D22] mb-1.5">
-                Reason for cancellation (optional):
-              </label>
-              <textarea
-                rows={3}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="Changed mind, wrong size, etc."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6D8] text-xs focus:outline-none focus:border-[#606B45] resize-none"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsCancelModalOpen(false)}
-                disabled={isCancelling}
-                className="px-4 py-2.5 rounded-xl border border-[#EAE6D8] text-xs font-semibold text-[#77796D] hover:text-[#292D22] hover:bg-[#F7F5EC] transition-colors"
-              >
-                Keep Order
-              </button>
-              <button
-                type="button"
-                onClick={handleCancelOrder}
-                disabled={isCancelling}
-                className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isCancelling ? "Cancelling..." : "Confirm Cancellation"}
-              </button>
-            </div>
+      <Modal
+        isOpen={isCancelModalOpen}
+        onClose={() => !isCancelling && setIsCancelModalOpen(false)}
+        size="md"
+        title={`Cancel Order #${order.orderNumber}?`}
+        description="This action is permanent and cannot be undone."
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" />
           </div>
-        </div>
-      )}
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleCancelOrder();
+          }}
+          className="space-y-4"
+        >
+          <FormField
+            label="Reason for cancellation (optional)"
+            htmlFor="customer-cancel-reason"
+          >
+            <Textarea
+              id="customer-cancel-reason"
+              size="sm"
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Changed mind, wrong size, etc."
+              className="resize-none bg-white"
+            />
+          </FormField>
+
+          <FormActions
+            cancelLabel="Keep Order"
+            submitLabel={isCancelling ? "Cancelling..." : "Confirm Cancellation"}
+            submitVariant="danger"
+            isSubmitting={isCancelling}
+            onCancel={() => setIsCancelModalOpen(false)}
+          />
+        </form>
+      </Modal>
     </div>
   );
 }

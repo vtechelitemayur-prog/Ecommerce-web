@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
-import { USER_ROLES } from "@/constants/auth";
 import { uploadToCloudinary, isCloudinaryConfigured } from "@/lib/cloudinary";
 
 // Max file size: 5MB
@@ -17,13 +16,16 @@ const ALLOWED_MIME_TYPES = [
 export async function POST(request) {
   try {
     // 1. RBAC Check: Admin only
-    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    const authResult = await authenticateRequest(request);
     if (!authResult.authenticated) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Only administrators can upload product images.", 403);
+    if (
+      !hasPermission(authResult.user, "products.create") &&
+      !hasPermission(authResult.user, "products.edit")
+    ) {
+      return jsonError("Forbidden: Product image upload permission required.", 403);
     }
 
     // 2. Parse FormData
@@ -52,7 +54,7 @@ export async function POST(request) {
     // 4. Cloudinary configuration check
     if (!isCloudinaryConfigured()) {
       return jsonError(
-        "Cloudinary credentials are not configured in .env.local. You can still paste direct image URLs (e.g. Unsplash or your CDN) in the product form.",
+        "Cloudinary credentials are not configured. Contact an administrator to enable image uploads.",
         503,
         { unconfigured: true }
       );

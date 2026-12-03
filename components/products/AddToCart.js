@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ShoppingBag, Check } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
+import { Button } from "@/components/ui";
 
 export default function AddToCart({
   product,
@@ -22,31 +23,22 @@ export default function AddToCart({
   };
 
   return (
-    <button
-      type="button"
+    <Button
+      variant={added ? "secondary" : "primary"}
+      size="lg"
+      fullWidth
       onClick={handleAdd}
       disabled={isOutOfStock}
-      className={`w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl text-sm font-medium tracking-wide transition-all duration-200 shadow-xs active:scale-[0.985] ${
-        isOutOfStock
-          ? "bg-[#EAE6D8] text-[#77796D] cursor-not-allowed opacity-75"
-          : added
-          ? "bg-[#414B30] text-white"
-          : "bg-[#606B45] hover:bg-[#414B30] text-white hover:shadow-md"
-      }`}
-    >
-      {isOutOfStock ? (
-        <span>Out of Stock</span>
-      ) : added ? (
-        <>
+      leftIcon={
+        isOutOfStock ? null : added ? (
           <Check className="w-4 h-4" />
-          <span>Added to Bag</span>
-        </>
-      ) : (
-        <>
+        ) : (
           <ShoppingBag className="w-4 h-4" />
-          <span>Add to Bag</span>
-        </>
-      )}
-    </button>
+        )
+      }
+      className={isOutOfStock ? "bg-[#EAE6D8] text-[#77796D]" : undefined}
+    >
+      {isOutOfStock ? "Out of Stock" : added ? "Added to Bag" : "Add to Bag"}
+    </Button>
   );
 }

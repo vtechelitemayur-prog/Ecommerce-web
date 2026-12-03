@@ -5,18 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Lock,
   Mail,
   Leaf,
-  Eye,
-  EyeOff,
   CheckCircle2,
-  AlertCircle,
-  Loader2,
   ShieldAlert,
   ArrowRight,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { getAdminLandingRoute } from "@/lib/admin-permissions";
+import { Alert, Button, Card, FormField, Input } from "@/components/ui";
+import { PasswordInput } from "@/components/forms";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -24,17 +22,16 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isAdminAccountError, setIsAdminAccountError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
-  // If already authenticated: redirect admins to /admin/products, customers to /
+  // If already authenticated: redirect staff to an allowed admin page.
   useEffect(() => {
     if (!isLoading && isAuthenticated && user) {
       if (isAdmin) {
-        router.push("/admin/products");
+        router.replace(getAdminLandingRoute(user) || "/admin");
       }
     }
   }, [isLoading, isAuthenticated, isAdmin, user, router]);
@@ -64,7 +61,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-[85vh] bg-[#F7F5EC] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white rounded-3xl border border-[#EAE6D8] p-8 sm:p-10 shadow-sm">
+      <Card radius="xl" padding="lg" className="w-full max-w-md sm:p-10 shadow-sm">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs text-[#77796D] hover:text-[#292D22] transition-colors mb-6 font-medium"
@@ -87,34 +84,27 @@ export default function LoginPage() {
 
         {/* Error Alert */}
         {errorMessage && (
-          <div
-            className={`mb-5 p-3.5 rounded-xl border text-xs animate-fade-in ${
-              isAdminAccountError
-                ? "bg-amber-50 border-amber-200 text-amber-900"
-                : "bg-red-50 border-red-200 text-red-800"
-            }`}
+          <Alert
+            variant={isAdminAccountError ? "warning" : "error"}
+            className="mb-5"
+            icon={
+              isAdminAccountError ? (
+                <ShieldAlert className="w-4 h-4" />
+              ) : undefined
+            }
+            action={
+              isAdminAccountError ? (
+                <Link
+                  href="/admin/login"
+                  className="inline-flex items-center gap-1 font-semibold text-[#414B30] underline hover:text-[#292D22]"
+                >
+                  Go to Admin Portal Login <ArrowRight className="w-3 h-3" />
+                </Link>
+              ) : null
+            }
           >
-            <div className="flex items-start gap-2.5">
-              {isAdminAccountError ? (
-                <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              )}
-              <div className="space-y-2 flex-1">
-                <span>{errorMessage}</span>
-                {isAdminAccountError && (
-                  <div>
-                    <Link
-                      href="/admin/login"
-                      className="inline-flex items-center gap-1 font-semibold text-[#414B30] underline hover:text-[#292D22] pt-1"
-                    >
-                      Go to Admin Portal Login <ArrowRight className="w-3 h-3" />
-                    </Link>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+            {errorMessage}
+          </Alert>
         )}
 
         {isSubmitted || (isAuthenticated && !isAdmin && !isSubmitting) ? (
@@ -130,86 +120,51 @@ export default function LoginPage() {
               <strong className="text-[#292D22]">{user?.name}</strong>. Redirecting to store...
             </p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Link
-                href="/"
-                className="mp-btn-primary px-6 py-2.5 text-xs text-center"
-              >
+              <Button href="/" size="sm">
                 Go to Storefront
-              </Link>
-              <Link
-                href="/profile"
-                className="mp-btn-outline px-6 py-2.5 text-xs text-center"
-              >
+              </Button>
+              <Button href="/profile" variant="outline" size="sm">
                 View Account Profile
-              </Link>
+              </Button>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[#292D22] mb-1.5">
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#77796D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="mp-input pl-10 pr-4 py-3"
-                  disabled={isSubmitting}
-                />
-              </div>
-            </div>
+            <FormField label="Email address" htmlFor="login-email" required>
+              <Input
+                id="login-email"
+                type="email"
+                required
+                size="lg"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                leftIcon={<Mail className="w-4 h-4" />}
+                disabled={isSubmitting}
+              />
+            </FormField>
 
-            <div>
-              <div className="flex justify-between items-center mb-1.5">
-                <label className="block text-xs font-medium text-[#292D22]">
-                  Password
-                </label>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#77796D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="mp-input pl-10 pr-10 py-3"
-                  disabled={isSubmitting}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Toggle password visibility"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#77796D] hover:text-[#292D22] p-1"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
+            <FormField label="Password" htmlFor="login-password" required>
+              <PasswordInput
+                id="login-password"
+                required
+                size="lg"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                disabled={isSubmitting}
+              />
+            </FormField>
 
-            <button
+            <Button
               type="submit"
-              disabled={isSubmitting}
-              className="mp-btn-primary w-full py-3.5 text-sm shadow-xs mt-2 flex items-center justify-center gap-2"
+              fullWidth
+              size="lg"
+              loading={isSubmitting}
+              className="mt-2"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Signing In...
-                </>
-              ) : (
-                "Sign In to Store"
-              )}
-            </button>
+              {isSubmitting ? "Signing In..." : "Sign In to Store"}
+            </Button>
 
             <div className="pt-4 border-t border-[#EAE6D8] mt-6 flex flex-col gap-2.5 text-center text-xs text-[#77796D]">
               <p>
@@ -233,7 +188,7 @@ export default function LoginPage() {
             </div>
           </form>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

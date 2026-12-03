@@ -1,7 +1,12 @@
 import mongoose from "mongoose";
 import connectDB from "@/lib/db";
-import Product from "@/models/Product";
+import Product, { slugify } from "@/models/Product";
 import Order, { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHOD } from "@/models/Order";
+import { VALID_ORDER_TRANSITIONS } from "@/lib/order-status";
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /**
  * Generate a clean human-readable unique order number
@@ -29,17 +34,24 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
   for (const rawItem of items) {
     const productId = rawItem.productId || rawItem.id || rawItem._id;
     const requestedQty = Math.max(1, parseInt(rawItem.quantity, 10) || 1);
+    const isObjectId = mongoose.Types.ObjectId.isValid(productId);
 
-    if (!mongoose.Types.ObjectId.isValid(productId)) {
-      throw new Error(`Invalid product ID: ${productId}`);
-    }
+    let product = isObjectId ? await Product.findById(productId) : null;
+    const productSlug =
+      typeof rawItem.productSlug === "string" && rawItem.productSlug.trim()
+        ? slugify(rawItem.productSlug)
+        : typeof rawItem.productName === "string"
+          ? slugify(rawItem.productName)
+          : "";
 
-    let product = await Product.findById(productId);
-    if (!product && typeof rawItem.productSlug === "string" && rawItem.productSlug.trim()) {
-      product = await Product.findOne({ slug: rawItem.productSlug.trim() });
+    if (!product && productSlug) {
+      product = await Product.findOne({ slug: productSlug });
     }
 
     if (!product) {
+      if (!isObjectId && !productSlug) {
+        throw new Error(`Invalid product ID: ${productId}`);
+      }
       throw new Error("A product in your cart is no longer available. Remove it and try again.");
     }
 
@@ -159,18 +171,23 @@ export async function createOrder(orderData) {
 /**
  * Deduct stock safely (idempotent - checks order.inventoryDeducted)
  */
-export async function deductOrderInventory(orderId) {
-  await connectDB();
-  const order = await Order.findById(orderId);
-  if (!order || order.inventoryDeducted) {
-    return order; // Already deducted or not found
-  }
+async function deductOrderInventoryInSession(orderId, session) {
+  const order = await Order.findOneAndUpdate(
+    {
+      _id: orderId,
+      paymentStatus: PAYMENT_STATUS.PAID,
+      inventoryDeducted: false,
+    },
+    { $set: { inventoryDeducted: true } },
+    { new: true, session }
+  );
+
+  if (!order) return;
 
   for (const item of order.items) {
-    const product = await Product.findById(item.product);
+    const product = await Product.findById(item.product).session(session);
     if (!product) continue;
 
-    // Deduct from variant if matching
     if (Array.isArray(product.variants) && product.variants.length > 0) {
       const variantIdx = product.variants.findIndex(
         (v) =>
@@ -184,28 +201,43 @@ export async function deductOrderInventory(orderId) {
       }
     }
 
-    // Decrement overall product stock
     product.stock = Math.max(0, product.stock - item.quantity);
-    await product.save();
+    await product.save({ session });
+  }
+}
+
+export async function deductOrderInventory(orderId, transactionSession) {
+  await connectDB();
+
+  if (transactionSession) {
+    await deductOrderInventoryInSession(orderId, transactionSession);
+    return Order.findById(orderId).session(transactionSession);
   }
 
-  order.inventoryDeducted = true;
-  await order.save();
-  return order;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(() => deductOrderInventoryInSession(orderId, session));
+  } finally {
+    await session.endSession();
+  }
+
+  return Order.findById(orderId);
 }
 
 /**
  * Restore stock when order is cancelled or refunded
  */
-export async function restoreOrderInventory(orderId) {
-  await connectDB();
-  const order = await Order.findById(orderId);
-  if (!order || !order.inventoryDeducted) {
-    return order; // Nothing was deducted to restore
-  }
+async function restoreOrderInventoryInSession(orderId, session) {
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, inventoryDeducted: true },
+    { $set: { inventoryDeducted: false } },
+    { new: true, session }
+  );
+
+  if (!order) return;
 
   for (const item of order.items) {
-    const product = await Product.findById(item.product);
+    const product = await Product.findById(item.product).session(session);
     if (!product) continue;
 
     if (Array.isArray(product.variants) && product.variants.length > 0) {
@@ -221,12 +253,26 @@ export async function restoreOrderInventory(orderId) {
     }
 
     product.stock += item.quantity;
-    await product.save();
+    await product.save({ session });
+  }
+}
+
+export async function restoreOrderInventory(orderId, transactionSession) {
+  await connectDB();
+
+  if (transactionSession) {
+    await restoreOrderInventoryInSession(orderId, transactionSession);
+    return Order.findById(orderId).session(transactionSession);
   }
 
-  order.inventoryDeducted = false;
-  await order.save();
-  return order;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(() => restoreOrderInventoryInSession(orderId, session));
+  } finally {
+    await session.endSession();
+  }
+
+  return Order.findById(orderId);
 }
 
 /**
@@ -300,6 +346,7 @@ export async function cancelCustomerOrder(orderId, userId, reason = "Cancelled b
   // Restore inventory if it was deducted
   if (order.inventoryDeducted) {
     await restoreOrderInventory(order._id);
+    order.inventoryDeducted = false;
   }
 
   order.orderStatus = ORDER_STATUS.CANCELLED;
@@ -333,9 +380,12 @@ export async function getAdminOrders({
   startDate = "",
   endDate = "",
   sort = "newest",
+  includeStats = true,
 } = {}) {
   await connectDB();
 
+  const safePage = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const query = {};
 
   if (orderStatus && orderStatus !== "all") {
@@ -348,23 +398,33 @@ export async function getAdminOrders({
 
   if (startDate || endDate) {
     query.createdAt = {};
+    let parsedStart = null;
+    let parsedEnd = null;
+
     if (startDate) {
-      const start = new Date(startDate);
-      if (!isNaN(start.getTime())) {
-        query.createdAt.$gte = start;
+      parsedStart = new Date(startDate);
+      if (Number.isNaN(parsedStart.getTime())) {
+        throw new Error("Invalid start date");
       }
+      query.createdAt.$gte = parsedStart;
     }
+
     if (endDate) {
-      const end = new Date(endDate);
-      if (!isNaN(end.getTime())) {
-        end.setHours(23, 59, 59, 999);
-        query.createdAt.$lte = end;
+      parsedEnd = new Date(endDate);
+      if (Number.isNaN(parsedEnd.getTime())) {
+        throw new Error("Invalid end date");
       }
+      parsedEnd.setHours(23, 59, 59, 999);
+      query.createdAt.$lte = parsedEnd;
+    }
+
+    if (parsedStart && parsedEnd && parsedStart > parsedEnd) {
+      throw new Error("Start date cannot be later than end date");
     }
   }
 
-  if (search) {
-    const searchRegex = new RegExp(search.trim(), "i");
+  if (search && search.trim()) {
+    const searchRegex = new RegExp(escapeRegex(search.trim()), "i");
     query.$or = [
       { orderNumber: searchRegex },
       { "shippingAddress.fullName": searchRegex },
@@ -384,78 +444,126 @@ export async function getAdminOrders({
     sortQuery = { totalAmount: 1 };
   }
 
-  const skip = (Math.max(1, page) - 1) * Math.min(100, limit);
-  const total = await Order.countDocuments(query);
-  const orders = await Order.find(query)
-    .sort(sortQuery)
-    .skip(skip)
-    .limit(limit)
-    .populate("user", "name email");
+  const skip = (safePage - 1) * safeLimit;
+  const statsPromise = includeStats
+    ? Order.aggregate([
+        {
+          $facet: {
+            statusCounts: [
+              {
+                $group: {
+                  _id: "$orderStatus",
+                  count: { $sum: 1 },
+                },
+              },
+            ],
+            needsAttention: [
+              {
+                $match: {
+                  $or: [
+                    { orderStatus: ORDER_STATUS.PENDING },
+                    {
+                      paymentStatus: PAYMENT_STATUS.FAILED,
+                      orderStatus: { $ne: ORDER_STATUS.CANCELLED },
+                    },
+                  ],
+                },
+              },
+              { $count: "count" },
+            ],
+            revenue: [
+              {
+                $match: {
+                  paymentStatus: {
+                    $in: [
+                      PAYMENT_STATUS.PAID,
+                      PAYMENT_STATUS.PARTIALLY_REFUNDED,
+                    ],
+                  },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  totalRevenue: {
+                    $sum: {
+                      $max: [
+                        0,
+                        {
+                          $subtract: [
+                            "$totalAmount",
+                            { $ifNull: ["$refund.amount", 0] },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+            totalCount: [
+              {
+                $count: "total",
+              },
+            ],
+          },
+        },
+      ])
+    : Promise.resolve(null);
 
-  // Compute live overview metrics across all orders for summary cards
-  const statsAggregation = await Order.aggregate([
-    {
-      $facet: {
-        statusCounts: [
-          {
-            $group: {
-              _id: "$orderStatus",
-              count: { $sum: 1 },
-            },
-          },
-        ],
-        revenue: [
-          {
-            $match: { paymentStatus: PAYMENT_STATUS.PAID },
-          },
-          {
-            $group: {
-              _id: null,
-              totalRevenue: { $sum: "$totalAmount" },
-            },
-          },
-        ],
-        totalCount: [
-          {
-            $count: "total",
-          },
-        ],
-      },
-    },
+  const [total, orders, statsAggregation] = await Promise.all([
+    Order.countDocuments(query),
+    Order.find(query)
+      .sort(sortQuery)
+      .skip(skip)
+      .limit(safeLimit)
+      .populate("user", "name email"),
+    statsPromise,
   ]);
 
-  const rawStatus = statsAggregation[0]?.statusCounts || [];
+  const rawStatus = statsAggregation?.[0]?.statusCounts || [];
   const statusMap = rawStatus.reduce((acc, curr) => {
     acc[curr._id] = curr.count;
     return acc;
   }, {});
 
-  const stats = {
-    totalOrders: statsAggregation[0]?.totalCount?.[0]?.total || 0,
-    pendingOrders: statusMap[ORDER_STATUS.PENDING] || 0,
-    confirmedOrders: statusMap[ORDER_STATUS.CONFIRMED] || 0,
-    processingOrders: statusMap[ORDER_STATUS.PROCESSING] || 0,
-    shippedOrders: statusMap[ORDER_STATUS.SHIPPED] || 0,
-    deliveredOrders: statusMap[ORDER_STATUS.DELIVERED] || 0,
-    cancelledOrders: statusMap[ORDER_STATUS.CANCELLED] || 0,
-    returnedOrders: statusMap[ORDER_STATUS.RETURNED] || 0,
-    totalRevenue: parseFloat((statsAggregation[0]?.revenue?.[0]?.totalRevenue || 0).toFixed(2)),
-  };
+  const confirmedOrders = statusMap[ORDER_STATUS.CONFIRMED] || 0;
+  const processingOrders = statusMap[ORDER_STATUS.PROCESSING] || 0;
+  const shippedOrders = statusMap[ORDER_STATUS.SHIPPED] || 0;
+
+  const stats = statsAggregation
+    ? {
+        totalOrders: statsAggregation[0]?.totalCount?.[0]?.total || 0,
+        pendingOrders: statusMap[ORDER_STATUS.PENDING] || 0,
+        confirmedOrders,
+        processingOrders,
+        shippedOrders,
+        deliveredOrders: statusMap[ORDER_STATUS.DELIVERED] || 0,
+        cancelledOrders: statusMap[ORDER_STATUS.CANCELLED] || 0,
+        returnedOrders: statusMap[ORDER_STATUS.RETURNED] || 0,
+        needsAttentionOrders:
+          statsAggregation[0]?.needsAttention?.[0]?.count || 0,
+        inProgressOrders: confirmedOrders + processingOrders + shippedOrders,
+        totalRevenue: parseFloat(
+          (statsAggregation[0]?.revenue?.[0]?.totalRevenue || 0).toFixed(2),
+        ),
+      }
+    : null;
 
   return {
     orders: orders.map((o) => o.toSafeObject()),
     pagination: {
-      page: Math.max(1, page),
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
-      pages: Math.ceil(total / limit) || 1,
+      pages: Math.ceil(total / safeLimit) || 1,
     },
     stats,
   };
 }
 
 /**
- * Admin: Update order status with transition guards
+ * Admin: Update order status with strict transition guards
  */
 export async function updateOrderStatusAdmin(orderId, newStatus, note = "", adminUser) {
   await connectDB();
@@ -469,19 +577,22 @@ export async function updateOrderStatusAdmin(orderId, newStatus, note = "", admi
     throw new Error(`Invalid order status: ${newStatus}`);
   }
 
-  // Prevent invalid status transitions
-  if (order.orderStatus === ORDER_STATUS.CANCELLED && newStatus !== ORDER_STATUS.CANCELLED) {
-    throw new Error("A cancelled order cannot be reactivated or updated to active statuses.");
+  if (order.orderStatus === newStatus) {
+    throw new Error(`Order is already in "${newStatus}" status.`);
   }
 
-  if (order.orderStatus === ORDER_STATUS.DELIVERED && [ORDER_STATUS.PENDING, ORDER_STATUS.CONFIRMED, ORDER_STATUS.PROCESSING].includes(newStatus)) {
-    throw new Error("A delivered order cannot be moved backward to pending, confirmed, or processing.");
+  const allowedTransitions = VALID_ORDER_TRANSITIONS[order.orderStatus] || [];
+  if (!allowedTransitions.includes(newStatus)) {
+    throw new Error(
+      `Invalid status transition from "${order.orderStatus}" to "${newStatus}".`
+    );
   }
 
-  // If transitioning to cancelled, restore stock
-  if (newStatus === ORDER_STATUS.CANCELLED && order.orderStatus !== ORDER_STATUS.CANCELLED) {
+  // If transitioning to cancelled, restore stock and record cancellation
+  if (newStatus === ORDER_STATUS.CANCELLED) {
     if (order.inventoryDeducted) {
       await restoreOrderInventory(order._id);
+      order.inventoryDeducted = false;
     }
     order.cancellation = {
       isCancelled: true,
@@ -491,13 +602,14 @@ export async function updateOrderStatusAdmin(orderId, newStatus, note = "", admi
     };
   }
 
-  // If transitioning to confirmed/processing/delivered and stock wasn't deducted yet, deduct
+  // If transitioning forward on a paid order and stock wasn't deducted yet, deduct
   if (
     [ORDER_STATUS.CONFIRMED, ORDER_STATUS.PROCESSING, ORDER_STATUS.SHIPPED].includes(newStatus) &&
     !order.inventoryDeducted &&
     order.paymentStatus === PAYMENT_STATUS.PAID
   ) {
     await deductOrderInventory(order._id);
+    order.inventoryDeducted = true;
   }
 
   order.orderStatus = newStatus;

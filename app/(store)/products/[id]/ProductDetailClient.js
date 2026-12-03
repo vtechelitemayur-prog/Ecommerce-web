@@ -11,14 +11,15 @@ import {
   ArrowLeft,
   Heart,
   Zap,
-  Minus,
-  Plus,
   CheckCircle2,
 } from "lucide-react";
 import { products } from "@/data/products";
 import { useCart } from "@/contexts/CartContext";
 import AddToCart from "@/components/products/AddToCart";
 import ProductCard from "@/components/products/ProductCard";
+import { Badge, Breadcrumb, Button, Card } from "@/components/ui";
+import { Container } from "@/components/layout";
+import { QuantityStepper } from "@/components/forms";
 
 export default function ProductDetailClient({ product, relatedProducts: initialRelated = [] }) {
   const { addToCart, openCheckout, toggleWishlist, isWishlisted } = useCart();
@@ -56,33 +57,18 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
     <div className="min-h-screen bg-[#F7F5EC] pb-20">
       {/* Breadcrumb Bar */}
       <div className="bg-white border-b border-[#EAE6D8]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-xs text-[#77796D] overflow-hidden">
-            <Link
-              href="/"
-              className="hover:text-[#292D22] transition-colors shrink-0"
-            >
-              Home
-            </Link>
-            <span>/</span>
-            <Link
-              href="/products"
-              className="hover:text-[#292D22] transition-colors shrink-0"
-            >
-              Products
-            </Link>
-            <span>/</span>
-            <Link
-              href={`/products?category=${encodeURIComponent(product.category)}`}
-              className="hover:text-[#292D22] transition-colors shrink-0"
-            >
-              {product.category}
-            </Link>
-            <span>/</span>
-            <span className="text-[#292D22] font-medium truncate">
-              {product.name}
-            </span>
-          </div>
+        <Container className="py-4 flex items-center justify-between gap-4">
+          <Breadcrumb
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Products", href: "/products" },
+              {
+                label: product.category,
+                href: `/products?category=${encodeURIComponent(product.category)}`,
+              },
+              { label: product.name },
+            ]}
+          />
 
           <Link
             href="/products"
@@ -90,12 +76,12 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Shop
           </Link>
-        </div>
+        </Container>
       </div>
 
       {/* Main Product Container */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 bg-white rounded-3xl border border-[#EAE6D8] p-5 sm:p-8 lg:p-10 shadow-sm items-start">
+      <Container size="xl" className="pt-8">
+        <Card radius="xl" padding="lg" className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 shadow-sm items-start">
           {/* Left Column: Image Gallery */}
           <div className="md:col-span-5 flex flex-col items-center space-y-3.5 w-full">
             <div className="group relative w-full max-w-[340px] aspect-[4/5] rounded-2xl overflow-hidden bg-[#EAE6D8] border border-[#EAE6D8] shadow-xs">
@@ -286,28 +272,13 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
               <div className="space-y-3 pt-5 border-t border-[#EAE6D8]">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                   {/* Quantity Stepper */}
-                  <div className="flex items-center justify-between sm:justify-start bg-[#F7F5EC] border border-[#EAE6D8] rounded-xl p-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      disabled={quantity <= 1}
-                      aria-label="Decrease quantity"
-                      className="w-9 h-9 rounded-lg bg-white border border-[#EAE6D8] text-[#292D22] hover:bg-[#606B45] hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-[#292D22] flex items-center justify-center transition-colors"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="px-4 text-sm font-semibold text-[#292D22] min-w-[2.75rem] text-center">
-                      {quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => q + 1)}
-                      aria-label="Increase quantity"
-                      className="w-9 h-9 rounded-lg bg-white border border-[#EAE6D8] text-[#292D22] hover:bg-[#606B45] hover:text-white flex items-center justify-center transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <QuantityStepper
+                    size="md"
+                    value={quantity}
+                    onDecrease={() => setQuantity((q) => Math.max(1, q - 1))}
+                    onIncrease={() => setQuantity((q) => q + 1)}
+                    className="justify-between sm:justify-start"
+                  />
 
                   {/* Add to Bag */}
                   <div className="flex-1">
@@ -320,19 +291,16 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                   </div>
 
                   {/* Buy Now */}
-                  <button
-                    type="button"
+                  <Button
+                    variant="dark"
+                    size="lg"
                     onClick={handleBuyNow}
                     disabled={isOutOfStock}
-                    className={`sm:w-auto px-6 py-3.5 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-all shadow-xs active:scale-[0.985] ${
-                      isOutOfStock
-                        ? "bg-[#EAE6D8] text-[#77796D] cursor-not-allowed opacity-60"
-                        : "bg-[#292D22] hover:bg-[#414B30] text-white"
-                    }`}
+                    leftIcon={<Zap className="w-4 h-4 text-[#858E69]" />}
+                    className={isOutOfStock ? "bg-[#EAE6D8] text-[#77796D]" : undefined}
                   >
-                    <Zap className="w-4 h-4 text-[#858E69]" />
-                    <span>{isOutOfStock ? "Out of Stock" : "Buy Now"}</span>
-                  </button>
+                    {isOutOfStock ? "Out of Stock" : "Buy Now"}
+                  </Button>
                 </div>
               </div>
 
@@ -384,7 +352,7 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
               ))}
             </div>
           </div>
-        </div>
+        </Card>
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (
@@ -407,12 +375,12 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
               {relatedProducts.map((p) => (
-                <ProductCard key={p.id} product={p} />
+                <ProductCard key={p.id || p._id} product={p} />
               ))}
             </div>
           </div>
         )}
-      </div>
+      </Container>
     </div>
   );
 }

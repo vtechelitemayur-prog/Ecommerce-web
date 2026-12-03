@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import {
   Package,
   Calendar,
-  CreditCard,
   ChevronRight,
   ShoppingBag,
   Clock,
@@ -15,51 +14,35 @@ import {
   Truck,
   AlertCircle,
   XCircle,
-  Filter,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { getOrderStatusMeta } from "@/lib/order-status";
+import { Badge, Button, Card, Pagination, Tabs } from "@/components/ui";
+import { Container } from "@/components/layout";
+import { EmptyState, LoadingState } from "@/components/feedback";
 
-const STATUS_CONFIG = {
-  pending: {
-    label: "Pending",
-    bg: "bg-amber-50 text-amber-700 border-amber-200",
-    icon: Clock,
-  },
-  confirmed: {
-    label: "Confirmed",
-    bg: "bg-blue-50 text-blue-700 border-blue-200",
-    icon: CheckCircle2,
-  },
-  processing: {
-    label: "Processing",
-    bg: "bg-purple-50 text-purple-700 border-purple-200",
-    icon: Package,
-  },
-  shipped: {
-    label: "Shipped",
-    bg: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    icon: Truck,
-  },
-  delivered: {
-    label: "Delivered",
-    bg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    icon: CheckCircle2,
-  },
-  cancelled: {
-    label: "Cancelled",
-    bg: "bg-red-50 text-red-700 border-red-200",
-    icon: XCircle,
-  },
-  returned: {
-    label: "Returned",
-    bg: "bg-gray-100 text-gray-700 border-gray-300",
-    icon: AlertCircle,
-  },
+const STATUS_ICON_MAP = {
+  pending: Clock,
+  confirmed: CheckCircle2,
+  processing: Package,
+  shipped: Truck,
+  delivered: CheckCircle2,
+  cancelled: XCircle,
+  returned: AlertCircle,
 };
+
+const ORDER_TABS = [
+  { id: "all", label: "All Orders" },
+  { id: "confirmed", label: "Confirmed" },
+  { id: "processing", label: "Processing" },
+  { id: "shipped", label: "Shipped" },
+  { id: "delivered", label: "Delivered" },
+  { id: "cancelled", label: "Cancelled" },
+];
 
 export default function OrdersClient() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading: authLoading, authFetch } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, authFetch } = useAuth();
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -98,27 +81,16 @@ export default function OrdersClient() {
 
   if (authLoading || (!isAuthenticated && loading)) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center bg-[#F7F5EC]">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-[#77796D]">Loading your orders...</p>
-        </div>
-      </div>
+      <LoadingState
+        message="Loading your orders..."
+        className="min-h-[75vh] bg-[#F7F5EC]"
+      />
     );
   }
 
-  const tabs = [
-    { id: "all", label: "All Orders" },
-    { id: "confirmed", label: "Confirmed" },
-    { id: "processing", label: "Processing" },
-    { id: "shipped", label: "Shipped" },
-    { id: "delivered", label: "Delivered" },
-    { id: "cancelled", label: "Cancelled" },
-  ];
-
   return (
-    <div className="min-h-[85vh] bg-[#F7F5EC] py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <div className="min-h-[85vh] bg-[#F7F5EC] py-10">
+      <Container size="md" className="space-y-6">
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
           <div>
@@ -130,65 +102,54 @@ export default function OrdersClient() {
             </p>
           </div>
 
-          <Link
+          <Button
             href="/products"
-            className="px-4 py-2 rounded-xl bg-white hover:bg-[#F7F5EC] border border-[#EAE6D8] text-[#292D22] text-xs font-semibold self-start sm:self-auto transition-colors inline-flex items-center gap-1.5"
+            variant="outline"
+            size="sm"
+            leftIcon={<ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" />}
+            className="self-start sm:self-auto"
           >
-            <ShoppingBag className="w-3.5 h-3.5 text-[#606B45]" /> Explore Store
-          </Link>
+            Explore Store
+          </Button>
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id);
-                setPage(1);
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all border ${
-                activeTab === tab.id
-                  ? "bg-[#606B45] text-white border-[#606B45] shadow-2xs"
-                  : "bg-white text-[#77796D] border-[#EAE6D8] hover:border-[#858E69]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          items={ORDER_TABS}
+          value={activeTab}
+          onChange={(tabId) => {
+            setActiveTab(tabId);
+            setPage(1);
+          }}
+          className="pb-2"
+        />
 
         {/* Orders Listing */}
         {loading ? (
-          <div className="bg-white rounded-3xl border border-[#EAE6D8] p-12 text-center">
-            <div className="w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs text-[#77796D]">Fetching your orders...</p>
-          </div>
+          <Card radius="xl" padding="lg">
+            <LoadingState message="Fetching your orders..." className="min-h-[220px] py-8" />
+          </Card>
         ) : orders.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-[#EAE6D8] p-12 text-center max-w-lg mx-auto shadow-xs">
-            <div className="w-16 h-16 rounded-2xl bg-[#F7F5EC] border border-[#EAE6D8] text-[#858E69] flex items-center justify-center mx-auto mb-4">
-              <Package className="w-8 h-8 stroke-[1.5]" />
-            </div>
-            <h2 className="text-base font-semibold text-[#292D22] mb-1">
-              No orders found
-            </h2>
-            <p className="text-xs text-[#77796D] mb-6 max-w-xs mx-auto">
-              {activeTab === "all"
+          <EmptyState
+            className="max-w-lg mx-auto"
+            icon={<Package className="w-8 h-8 stroke-[1.5]" />}
+            title="No orders found"
+            description={
+              activeTab === "all"
                 ? "You haven't placed any orders yet. Discover our latest collection to get started."
-                : `No orders matching status "${activeTab}".`}
-            </p>
-            <Link
-              href="/products"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#606B45] hover:bg-[#414B30] text-white text-xs font-semibold transition-colors shadow-xs"
-            >
-              Start Shopping
-            </Link>
-          </div>
+                : `No orders matching status "${activeTab}".`
+            }
+            action={
+              <Button href="/products" size="md">
+                Start Shopping
+              </Button>
+            }
+          />
         ) : (
           <div className="space-y-4">
             {orders.map((order) => {
-              const statusCfg = STATUS_CONFIG[order.orderStatus] || STATUS_CONFIG.pending;
-              const StatusIcon = statusCfg.icon;
+              const statusMeta = getOrderStatusMeta(order.orderStatus);
+              const StatusIcon = STATUS_ICON_MAP[order.orderStatus] || Clock;
               const orderDate = new Date(order.createdAt).toLocaleDateString("en-US", {
                 month: "short",
                 day: "numeric",
@@ -196,9 +157,12 @@ export default function OrdersClient() {
               });
 
               return (
-                <div
+                <Card
                   key={order._id}
-                  className="bg-white rounded-3xl border border-[#EAE6D8] p-5 sm:p-6 shadow-xs hover:border-[#858E69] transition-all space-y-4"
+                  variant="interactive"
+                  radius="xl"
+                  padding="md"
+                  className="space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F7F5EC]">
                     <div className="flex items-center gap-3">
@@ -206,25 +170,22 @@ export default function OrdersClient() {
                         <Package className="w-5 h-5" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#292D22]">
-                            {order.orderNumber}
-                          </span>
-                        </div>
+                        <span className="font-mono text-xs font-bold text-[#292D22]">
+                          {order.orderNumber}
+                        </span>
                         <p className="text-[11px] text-[#77796D] flex items-center gap-1.5 mt-0.5">
                           <Calendar className="w-3 h-3" /> Placed on {orderDate}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${statusCfg.bg}`}
-                      >
-                        <StatusIcon className="w-3 h-3" />
-                        {statusCfg.label}
-                      </span>
-                    </div>
+                    <Badge
+                      variant={statusMeta.variant}
+                      size="md"
+                      icon={<StatusIcon className="w-3 h-3" />}
+                    >
+                      {statusMeta.label}
+                    </Badge>
                   </div>
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -267,21 +228,35 @@ export default function OrdersClient() {
                         </span>
                       </div>
 
-                      <Link
+                      <Button
                         href={`/orders/${order._id}`}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F7F5EC] hover:bg-[#606B45] text-[#292D22] hover:text-white border border-[#EAE6D8] hover:border-[#606B45] text-xs font-semibold transition-all group"
+                        variant="subtle"
+                        size="sm"
+                        rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                        className="hover:bg-[#606B45] hover:text-white hover:border-[#606B45]"
                       >
                         View Order
-                        <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                      </Link>
+                      </Button>
                     </div>
                   </div>
-                </div>
+                </Card>
               );
             })}
+
+            {pagination.pages > 1 && (
+              <Card padding="none" className="overflow-hidden">
+                <Pagination
+                  page={page}
+                  totalPages={pagination.pages}
+                  totalItems={pagination.total}
+                  itemLabel="orders"
+                  onPageChange={setPage}
+                />
+              </Card>
+            )}
           </div>
         )}
-      </div>
+      </Container>
     </div>
   );
 }

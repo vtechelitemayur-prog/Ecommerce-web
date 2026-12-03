@@ -1,11 +1,13 @@
 import { Suspense } from "react";
 import mongoose from "mongoose";
+import { connection } from "next/server";
 import connectDB from "@/lib/db";
 import Product from "@/models/Product";
 import { products as staticProducts } from "@/data/products";
 import { serializeProduct, serializeProducts } from "@/utils/serialize";
 import ProductDetailClient from "./ProductDetailClient";
 import { notFound } from "next/navigation";
+import { ProductDetailSkeleton } from "@/components/ui";
 
 export function generateStaticParams() {
   return staticProducts.map((product) => ({
@@ -15,6 +17,8 @@ export function generateStaticParams() {
 
 async function ProductDetailContent({ params }) {
   const { id } = await params;
+  await connection();
+
   let product = null;
   let dbProduct = null;
 
@@ -73,26 +77,6 @@ async function ProductDetailContent({ params }) {
 
   return (
     <ProductDetailClient product={product} relatedProducts={relatedProducts} />
-  );
-}
-
-function ProductDetailSkeleton() {
-  return (
-    <div className="min-h-screen bg-[#F7F5EC] py-10 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto animate-pulse">
-      <div className="h-4 bg-[#EAE6D8] rounded w-40 mb-6" />
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 bg-white rounded-3xl border border-[#EAE6D8] p-6 sm:p-10">
-        <div className="md:col-span-5 flex justify-center">
-          <div className="w-full max-w-[340px] aspect-[4/5] bg-[#EAE6D8] rounded-2xl" />
-        </div>
-        <div className="md:col-span-7 space-y-4">
-          <div className="h-4 bg-[#EAE6D8] rounded w-24" />
-          <div className="h-8 bg-[#EAE6D8] rounded w-3/4" />
-          <div className="h-6 bg-[#EAE6D8] rounded w-1/4" />
-          <div className="h-24 bg-[#EAE6D8] rounded w-full" />
-          <div className="h-12 bg-[#EAE6D8] rounded-xl w-full" />
-        </div>
-      </div>
-    </div>
   );
 }
 

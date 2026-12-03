@@ -1,20 +1,123 @@
 import { NextResponse } from "next/server";
 import {
-  verifyRefreshToken,
   hashToken,
+  signAccessToken,
+  verifyRefreshToken,
 } from "@/lib/jwt";
+import {
+  decryptRefreshTokenForRecovery,
+  encryptRefreshTokenForRecovery,
+} from "@/lib/refresh-token-recovery";
 import { findUserById } from "@/services/users/users.service";
 import {
+  clearExpiredRefreshTokenRecoveries,
   createRefreshSession,
   findRefreshSessionByHash,
   revokeAllRefreshSessions,
+  revokeRefreshSession,
+  rotateRefreshSession,
 } from "@/services/auth/refresh-sessions.service";
 import { issueAuthTokens } from "@/services/auth/auth.service";
 import {
   jsonError,
   getRefreshCookieOptions,
+  clearRefreshCookies,
+  clearLegacyRefreshCookie,
 } from "@/lib/api-response";
 import { REFRESH_COOKIE_NAME } from "@/constants/auth";
+import { buildUserAccess } from "@/services/rbac/roles.service";
+
+const ROTATION_RECOVERY_GRACE_MS = 30_000;
+
+function createRefreshResponse(user, refreshToken, accessToken = signAccessToken(user)) {
+  const response = NextResponse.json({
+    success: true,
+    accessToken,
+    user,
+  });
+
+  response.cookies.set(
+    REFRESH_COOKIE_NAME,
+    refreshToken,
+    getRefreshCookieOptions(),
+  );
+  clearLegacyRefreshCookie(response);
+
+  return response;
+}
+
+async function recoverRotatedToken(session, userId) {
+  const expiresAt = session.replacementTokenRecoveryExpiresAt;
+  if (
+    !session.replacementTokenRecovery ||
+    !expiresAt ||
+    new Date(expiresAt).getTime() <= Date.now()
+  ) {
+    return null;
+  }
+
+  const replacementSession = await findRefreshSessionByHash(
+    session.replacedByTokenHash,
+  );
+  if (
+    !replacementSession ||
+    !replacementSession.isValid() ||
+    replacementSession.user.toString() !== userId
+  ) {
+    return null;
+  }
+
+  const binding = {
+    previousSessionId: session._id.toString(),
+    previousTokenHash: session.tokenHash,
+    replacementSessionId: replacementSession._id.toString(),
+    replacementTokenHash: replacementSession.tokenHash,
+    userId,
+    expiresAt,
+  };
+  const recoveredToken = decryptRefreshTokenForRecovery(
+    session.replacementTokenRecovery,
+    binding,
+  );
+  if (
+    !recoveredToken ||
+    hashToken(recoveredToken) !== replacementSession.tokenHash
+  ) {
+    return null;
+  }
+
+  const decodedReplacement = verifyRefreshToken(recoveredToken);
+  if (
+    !decodedReplacement ||
+    typeof decodedReplacement !== "object" ||
+    decodedReplacement.userId !== userId
+  ) {
+    return null;
+  }
+
+  const user = await findUserById(userId);
+  if (
+    !user ||
+    user.isActive === false ||
+    user._id.toString() !== replacementSession.user.toString()
+  ) {
+    return null;
+  }
+
+  return createRefreshResponse(await buildUserAccess(user), recoveredToken);
+}
+
+async function rejectReusedToken(userId) {
+  console.warn(`[Security Alert] Reused refresh token detected for user ${userId}.`);
+  await revokeAllRefreshSessions(userId);
+  return clearRefreshCookies(
+    jsonError(
+      "Refresh token reuse detected. Please sign in again.",
+      403,
+      { code: "REFRESH_REUSE_DETECTED" },
+    ),
+  );
+}
 
 export async function POST(request) {
   try {
@@ -24,63 +127,72 @@ export async function POST(request) {
       return jsonError("No refresh token provided", 401);
     }
 
-    // Verify token signature and expiration
     const decoded = verifyRefreshToken(rawRefreshToken);
-    if (!decoded || !decoded.userId) {
-      const response = jsonError("Invalid or expired refresh token. Please sign in again.", 401);
-      response.cookies.delete(REFRESH_COOKIE_NAME);
-      return response;
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      !decoded.userId
+    ) {
+      return clearRefreshCookies(
+        jsonError("Invalid or expired refresh token. Please sign in again.", 401),
+      );
     }
 
     const incomingHash = hashToken(rawRefreshToken);
+    await clearExpiredRefreshTokenRecoveries();
     const existingSession = await findRefreshSessionByHash(incomingHash);
 
-    // REUSE DETECTION:
-    // If the session was already replaced or revoked, someone may be reusing a stolen token!
-    if (existingSession && (existingSession.revokedAt || existingSession.replacedByTokenHash)) {
-      console.warn(
-        `[Security Alert] Refresh token reuse detected for user ${decoded.userId}. Revoking all sessions.`
+    if (!existingSession || existingSession.user.toString() !== decoded.userId) {
+      return clearRefreshCookies(
+        jsonError("Refresh session expired or invalid. Please sign in.", 401),
       );
-      // Revoke all active sessions for this user for security
-      await revokeAllRefreshSessions(decoded.userId);
+    }
 
-      const response = jsonError(
-        "Compromised session detected. All sessions revoked. Please sign in again.",
-        403
+    if (existingSession.replacedByTokenHash) {
+      const sessionWithRecovery = await findRefreshSessionByHash(
+        incomingHash,
+        { includeRecovery: true },
       );
-      response.cookies.delete(REFRESH_COOKIE_NAME);
-      return response;
+      const recoveredResponse = sessionWithRecovery
+        ? await recoverRotatedToken(sessionWithRecovery, decoded.userId)
+        : null;
+      if (recoveredResponse) {
+        return recoveredResponse;
+      }
+
+      return rejectReusedToken(decoded.userId);
     }
 
-    // If session doesn't exist at all or is expired
-    if (!existingSession || new Date(existingSession.expiresAt) <= new Date()) {
-      const response = jsonError("Refresh session expired or invalid. Please sign in.", 401);
-      response.cookies.delete(REFRESH_COOKIE_NAME);
-      return response;
+    if (!existingSession.isValid()) {
+      return clearRefreshCookies(
+        jsonError("Refresh session expired or invalid. Please sign in.", 401),
+      );
     }
 
-    // Fetch user details
-    const user = await findUserById(existingSession.user);
-    if (!user) {
-      const response = jsonError("User account no longer exists", 401);
-      response.cookies.delete(REFRESH_COOKIE_NAME);
-      return response;
+    const user = await findUserById(decoded.userId);
+    if (
+      !user ||
+      user.isActive === false ||
+      user._id.toString() !== existingSession.user.toString()
+    ) {
+      if (user?.isActive === false) {
+        await revokeAllRefreshSessions(user._id);
+      }
+      return clearRefreshCookies(
+        jsonError("User account no longer exists", 401),
+      );
     }
 
-    // ROTATION: Issue new Access Token AND new Refresh Token
-    const safeUser = {
-      id: user._id.toString(),
-      _id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    };
-
-    const { accessToken: newAccessToken, refreshToken: newRefreshToken } =
-      issueAuthTokens(safeUser);
-
-    const newHash = hashToken(newRefreshToken);
-    const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const safeUser = await buildUserAccess(user);
+    const { accessToken, refreshToken } = issueAuthTokens(safeUser);
+    const newHash = hashToken(refreshToken);
+    const rotatedAt = new Date();
+    const recoveryExpiresAt = new Date(
+      rotatedAt.getTime() + ROTATION_RECOVERY_GRACE_MS,
+    );
+    const replacementSessionExpiresAt = new Date(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+    );
 
     const ip =
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -88,38 +200,73 @@ export async function POST(request) {
       "unknown";
     const userAgent = request.headers.get("user-agent") || "unknown";
 
-    // Create new rotated session
-    await createRefreshSession({
+    const replacementSession = await createRefreshSession({
       user: user._id,
       tokenHash: newHash,
-      expiresAt: newExpiresAt,
+      expiresAt: replacementSessionExpiresAt,
       ipAddress: ip,
       userAgent,
     });
 
-    // Mark previous session as rotated
-    existingSession.replacedByTokenHash = newHash;
-    existingSession.revokedAt = new Date();
-    await existingSession.save();
+    const recoveryBinding = {
+      previousSessionId: existingSession._id.toString(),
+      previousTokenHash: incomingHash,
+      replacementSessionId: replacementSession._id.toString(),
+      replacementTokenHash: newHash,
+      userId: user._id.toString(),
+      expiresAt: recoveryExpiresAt,
+    };
+    let encryptedToken;
+    try {
+      encryptedToken = encryptRefreshTokenForRecovery(
+        refreshToken,
+        recoveryBinding,
+      );
+    } catch (error) {
+      await revokeRefreshSession(newHash);
+      throw error;
+    }
 
-    // Prepare response with updated HttpOnly cookie
-    const response = NextResponse.json({
-      success: true,
-      accessToken: newAccessToken,
-      user: safeUser,
-    });
-
-    response.cookies.set(
-      REFRESH_COOKIE_NAME,
-      newRefreshToken,
-      getRefreshCookieOptions()
+    const rotation = await rotateRefreshSession(
+      incomingHash,
+      newHash,
+      {
+        encryptedToken,
+        expiresAt: recoveryExpiresAt,
+      },
+      rotatedAt,
     );
 
-    return response;
+    if (rotation.modifiedCount !== 1) {
+      await revokeRefreshSession(newHash);
+
+      const winningSession = await findRefreshSessionByHash(
+        incomingHash,
+        { includeRecovery: true },
+      );
+      if (
+        winningSession?.replacedByTokenHash &&
+        winningSession.user.toString() === decoded.userId
+      ) {
+        const recoveredResponse = await recoverRotatedToken(
+          winningSession,
+          decoded.userId,
+        );
+        if (recoveredResponse) {
+          return recoveredResponse;
+        }
+        return rejectReusedToken(decoded.userId);
+      }
+
+      return clearRefreshCookies(
+        jsonError("Refresh session expired or invalid. Please sign in.", 401),
+      );
+    }
+
+    return createRefreshResponse(safeUser, refreshToken, accessToken);
   } catch (error) {
     console.error("[Refresh API Error]:", error.message);
 
-    // Distinguish database connectivity problems from token/auth errors.
     const isDbError =
       error.message?.includes("MongoDB") ||
       error.message?.includes("ECONNREFUSED") ||

@@ -146,9 +146,11 @@ export function CartProvider({ children }) {
     );
   };
 
-  const clearCart = () => {
-    setCartItems([]);
-  };
+  const clearCart = useCallback(() => {
+    setCartItems((currentItems) =>
+      currentItems.length === 0 ? currentItems : [],
+    );
+  }, []);
 
   const toggleWishlist = (productOrId) => {
     const id = typeof productOrId === "object" ? productOrId.id : productOrId;

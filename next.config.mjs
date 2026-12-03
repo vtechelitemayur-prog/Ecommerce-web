@@ -13,6 +13,11 @@ const nextConfig = {
         hostname: "res.cloudinary.com",
         pathname: "/**",
       },
+      {
+        protocol: "https",
+        hostname: "levi.in",
+        pathname: "/cdn/shop/files/**",
+      },
     ],
   },
   cacheComponents: true,

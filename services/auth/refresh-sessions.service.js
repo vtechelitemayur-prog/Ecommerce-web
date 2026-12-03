@@ -6,9 +6,59 @@ export async function createRefreshSession(sessionData) {
   return RefreshSession.create(sessionData);
 }
 
-export async function findRefreshSessionByHash(tokenHash) {
+export async function findRefreshSessionByHash(
+  tokenHash,
+  { includeRecovery = false } = {},
+) {
   await connectDB();
-  return RefreshSession.findOne({ tokenHash });
+  const query = RefreshSession.findOne({ tokenHash });
+  if (includeRecovery) {
+    query.select(
+      "+replacementTokenRecovery +replacementTokenRecoveryExpiresAt",
+    );
+  }
+  return query;
+}
+
+export async function rotateRefreshSession(
+  tokenHash,
+  replacementTokenHash,
+  recovery,
+  rotatedAt = new Date(),
+) {
+  await connectDB();
+  return RefreshSession.updateOne(
+    {
+      tokenHash,
+      revokedAt: null,
+      replacedByTokenHash: null,
+      expiresAt: { $gt: rotatedAt },
+    },
+    {
+      $set: {
+        revokedAt: rotatedAt,
+        replacedByTokenHash: replacementTokenHash,
+        replacementTokenRecovery: recovery.encryptedToken,
+        replacementTokenRecoveryExpiresAt: recovery.expiresAt,
+      },
+    },
+  );
+}
+
+export async function clearExpiredRefreshTokenRecoveries(now = new Date()) {
+  await connectDB();
+  return RefreshSession.updateMany(
+    {
+      replacementTokenRecoveryExpiresAt: { $lte: now },
+      replacementTokenRecovery: { $ne: null },
+    },
+    {
+      $unset: {
+        replacementTokenRecovery: 1,
+        replacementTokenRecoveryExpiresAt: 1,
+      },
+    },
+  );
 }
 
 export async function revokeRefreshSession(tokenHash) {

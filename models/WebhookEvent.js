@@ -19,6 +19,14 @@ const WebhookEventSchema = new mongoose.Schema(
       default: "processing",
       index: true,
     },
+    processingStartedAt: {
+      type: Date,
+      default: null,
+    },
+    processingToken: {
+      type: String,
+      default: null,
+    },
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Order",

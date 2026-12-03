@@ -6,9 +6,11 @@ import { hashToken } from "@/lib/jwt";
 import {
   jsonError,
   getRefreshCookieOptions,
+  clearLegacyRefreshCookie,
 } from "@/lib/api-response";
 import { REFRESH_COOKIE_NAME, USER_ROLES } from "@/constants/auth";
 import { validateLoginInput } from "@/validators/auth";
+import { buildUserAccess } from "@/services/rbac/roles.service";
 
 export async function POST(request) {
   try {
@@ -30,6 +32,10 @@ export async function POST(request) {
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
       return jsonError("Invalid email or password", 401);
+    }
+
+    if (user.isActive === false) {
+      return jsonError("This account is inactive. Contact an administrator.", 403);
     }
 
     // Role-based Portal Policy Checks:
@@ -59,7 +65,7 @@ export async function POST(request) {
     }
 
     // Generate JWT Access & Refresh tokens
-    const safeUser = user.toSafeObject();
+    const safeUser = await buildUserAccess(user);
     const { accessToken, refreshToken } = issueAuthTokens(safeUser);
 
     // Store refresh session in MongoDB with hashed token
@@ -91,6 +97,7 @@ export async function POST(request) {
     // Set HttpOnly, Secure, SameSite refresh token cookie
     const cookieOptions = getRefreshCookieOptions();
     response.cookies.set(REFRESH_COOKIE_NAME, refreshToken, cookieOptions);
+    clearLegacyRefreshCookie(response);
 
     return response;
   } catch (error) {

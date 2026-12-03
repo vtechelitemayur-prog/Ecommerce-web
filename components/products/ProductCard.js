@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Star, Heart, ShoppingBag, Check } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
+import { Badge, Button } from "@/components/ui";
 
 export default function ProductCard({ product }) {
   const { addToCart, toggleWishlist, isWishlisted } = useCart();
@@ -62,19 +63,19 @@ export default function ProductCard({ product }) {
         {/* Badges */}
         <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 flex flex-col gap-1 pointer-events-none">
           {(product.bestseller || product.isFeatured) && (
-            <span className="bg-[#606B45] text-white text-[9px] sm:text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-2xs">
+            <Badge variant="primary" size="xs" className="shadow-2xs">
               {product.bestseller ? "Best Seller" : "Featured"}
-            </span>
+            </Badge>
           )}
           {product.isNewArrival && (
-            <span className="bg-[#414B30] text-white text-[9px] sm:text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-2xs">
+            <Badge variant="dark" size="xs" className="shadow-2xs">
               New Arrival
-            </span>
+            </Badge>
           )}
           {discount && (
-            <span className="bg-[#292D22] text-white text-[9px] sm:text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-2xs">
+            <Badge variant="ink" size="xs" className="shadow-2xs">
               -{discount}%
-            </span>
+            </Badge>
           )}
         </div>
 
@@ -168,33 +169,27 @@ export default function ProductCard({ product }) {
             )}
           </Link>
 
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant={isOutOfStock ? "subtle" : added ? "secondary" : "subtle"}
             onClick={handleAddToCart}
             disabled={isOutOfStock}
             aria-label={`Add ${product.name} to bag`}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 transition-all shrink-0 ${
-              isOutOfStock
-                ? "bg-[#EAE6D8] text-[#77796D] cursor-not-allowed opacity-75"
-                : added
-                ? "bg-[#414B30] text-white"
-                : "bg-[#F7F5EC] hover:bg-[#606B45] text-[#414B30] hover:text-white border border-[#EAE6D8] hover:border-[#606B45]"
-            }`}
+            leftIcon={
+              isOutOfStock ? null : added ? (
+                <Check className="w-3 h-3" />
+              ) : (
+                <ShoppingBag className="w-3 h-3" />
+              )
+            }
+            className={!isOutOfStock && !added ? "hover:bg-[#606B45] hover:text-white hover:border-[#606B45]" : undefined}
           >
             {isOutOfStock ? (
               <span>Out</span>
-            ) : added ? (
-              <>
-                <Check className="w-3 h-3" />
-                <span className="hidden xs:inline">Added</span>
-              </>
             ) : (
-              <>
-                <ShoppingBag className="w-3 h-3" />
-                <span className="hidden xs:inline">Add</span>
-              </>
+              <span className="hidden xs:inline">{added ? "Added" : "Add"}</span>
             )}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -1,16 +1,16 @@
+export const instant = false;
+
 import { Suspense } from "react";
 import AdminOrdersClient from "./AdminOrdersClient";
+import AdminPermissionBoundary from "@/components/admin/layout/AdminPermissionBoundary";
+import { LoadingState } from "@/components/feedback";
 
 export default function AdminOrdersPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#F7F5EC] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#606B45] border-t-transparent rounded-full animate-spin" />
-        </div>
-      }
-    >
-      <AdminOrdersClient />
+    <Suspense fallback={<LoadingState fullScreen message="" />}>
+      <AdminPermissionBoundary permission="orders.view">
+        <AdminOrdersClient />
+      </AdminPermissionBoundary>
     </Suspense>
   );
 }

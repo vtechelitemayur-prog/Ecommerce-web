@@ -2,10 +2,14 @@
   "name": "ecommerce-app",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "rbac:bootstrap": "node --env-file=.env.local scripts/create-admin.js",
+    "rbac:init-super-admin": "node --env-file=.env.local scripts/init-super-admin.js",
+    "rbac:reset-super-admin-password": "node --env-file=.env.local scripts/reset-super-admin-password.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -37,6 +37,20 @@ const UserSchema = new mongoose.Schema(
       default: "customer",
       immutable: false,
     },
+    roleId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Role",
+      default: null,
+      index: true,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,
@@ -78,6 +92,9 @@ UserSchema.methods.toSafeObject = function () {
     name: this.name,
     email: this.email,
     role: this.role,
+    roleId: this.roleId?.toString() || null,
+    isActive: this.isActive,
+    mustChangePassword: this.mustChangePassword,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

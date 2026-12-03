@@ -8,9 +8,8 @@ import {
   queryProductCounts,
   queryProducts,
 } from "@/services/products/products.service";
-import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
-import { USER_ROLES } from "@/constants/auth";
 import { validateNewProductInput } from "@/validators/products";
 
 /**
@@ -29,6 +28,7 @@ export async function GET(request) {
     const category = searchParams.get("category")?.trim() || "";
     const statusParam = searchParams.get("status")?.trim() || "";
     const sortParam = searchParams.get("sort")?.trim() || "newest";
+    const includeCounts = searchParams.get("includeCounts") !== "false";
     const minPrice = searchParams.get("minPrice");
     const maxPrice = searchParams.get("maxPrice");
     const isFeatured = searchParams.get("isFeatured");
@@ -36,10 +36,17 @@ export async function GET(request) {
     const lowStock = searchParams.get("lowStock") === "true";
 
     // Check optional admin status for viewing drafts or archived products
-    const authResult = await authenticateRequest(request, { checkDatabase: false });
+    const authResult = await authenticateRequest(request);
+    if (
+      authResult.authenticated &&
+      authResult.user.role === "admin" &&
+      !hasPermission(authResult.user, "products.view")
+    ) {
+      return jsonError("Forbidden: Product viewing permission required.", 403);
+    }
     const isAdmin =
       authResult.authenticated &&
-      hasRole(authResult.user, USER_ROLES.ADMIN);
+      hasPermission(authResult.user, "products.view");
 
     // Build Query
     const query = {};
@@ -58,7 +65,8 @@ export async function GET(request) {
 
     // Search query (name, description, brand, or SKU)
     if (search) {
-      const searchRegex = new RegExp(search, "i");
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchRegex = new RegExp(escapedSearch, "i");
       query.$or = [
         { name: searchRegex },
         { description: searchRegex },
@@ -112,13 +120,15 @@ export async function GET(request) {
         sort = { createdAt: -1 };
     }
 
-    // Execute queries in parallel
-    const [rawProducts, totalCount] = await queryProducts(query, sort, skip, limit);
+    const [productsResult, productCounts] = await Promise.all([
+      queryProducts(query, sort, skip, limit),
+      isAdmin && includeCounts ? queryProductCounts() : Promise.resolve(null),
+    ]);
+    const [rawProducts, totalCount] = productsResult;
 
     // Admin metrics (counts by status)
     let counts = null;
-    if (isAdmin) {
-      const productCounts = await queryProductCounts();
+    if (productCounts) {
       counts = {
         total: productCounts.total,
         active: productCounts.active,
@@ -190,13 +200,13 @@ export async function GET(request) {
  */
 export async function POST(request) {
   try {
-    const authResult = await authenticateRequest(request, { checkDatabase: true });
+    const authResult = await authenticateRequest(request);
     if (!authResult.authenticated) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Only administrators can create products.", 403);
+    if (!hasPermission(authResult.user, "products.create")) {
+      return jsonError("Forbidden: Product creation permission required.", 403);
     }
 
     const body = await request.json().catch(() => null);

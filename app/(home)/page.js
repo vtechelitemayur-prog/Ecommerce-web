@@ -20,6 +20,10 @@ import { serializeProducts } from "@/utils/serialize";
 import ProductCard from "@/components/products/ProductCard";
 import DealsSection from "@/components/storefront/DealsSection";
 import FaqSection from "@/components/storefront/FaqSection";
+import { Avatar, Badge, Button, Card } from "@/components/ui";
+import { LoadingState } from "@/components/feedback";
+
+export const instant = false;
 
 async function HomePageContent() {
   // connection() opts this Server Component out of static prerendering.
@@ -88,32 +92,24 @@ async function HomePageContent() {
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                <Link
+                <Button
                   href="/products"
-                  className="mp-btn-primary px-7 py-3.5 text-sm inline-flex items-center justify-center gap-2"
+                  size="lg"
+                  rightIcon={<ArrowRight className="w-4 h-4" />}
                 >
-                  Explore Collection <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/#lookbook"
-                  className="mp-btn-outline px-6 py-3.5 text-sm inline-flex items-center justify-center"
-                >
+                  Explore Collection
+                </Button>
+                <Button href="/#lookbook" variant="outline" size="lg">
                   View Lookbook
-                </Link>
+                </Button>
               </div>
 
               {/* Social Proof */}
               <div className="pt-4 flex items-center gap-4 text-xs text-[#77796D] border-t border-[#EAE6D8]">
                 <div className="flex -space-x-2">
-                  <span className="w-8 h-8 rounded-full bg-[#606B45] text-white flex items-center justify-center font-bold text-[10px] ring-2 ring-white">
-                    AK
-                  </span>
-                  <span className="w-8 h-8 rounded-full bg-[#414B30] text-white flex items-center justify-center font-bold text-[10px] ring-2 ring-white">
-                    MS
-                  </span>
-                  <span className="w-8 h-8 rounded-full bg-[#858E69] text-white flex items-center justify-center font-bold text-[10px] ring-2 ring-white">
-                    VK
-                  </span>
+                  <Avatar initials="AK" size="sm" tone="primary" className="rounded-full ring-2 ring-white" />
+                  <Avatar initials="MS" size="sm" tone="dark" className="rounded-full ring-2 ring-white" />
+                  <Avatar initials="VK" size="sm" tone="light" className="rounded-full ring-2 ring-white" />
                 </div>
                 <div>
                   <div className="flex items-center gap-1 text-[#606B45]">
@@ -346,12 +342,14 @@ async function HomePageContent() {
               30-day exchanges included on every order.
             </p>
             <div className="pt-2">
-              <Link
+              <Button
                 href="/products"
-                className="px-7 py-3.5 rounded-xl bg-white text-[#292D22] hover:bg-[#F7F5EC] text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-xs"
+                variant="white"
+                size="lg"
+                rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
               >
-                Claim Offer & Shop <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+                Claim Offer & Shop
+              </Button>
             </div>
           </div>
         </div>
@@ -390,9 +388,11 @@ async function HomePageContent() {
                 avatar: "VS",
               },
             ].map((review) => (
-              <div
+              <Card
                 key={review.name}
-                className="mp-card p-6 flex flex-col justify-between"
+                variant="interactive"
+                padding="md"
+                className="flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between mb-4">
@@ -404,9 +404,14 @@ async function HomePageContent() {
                         />
                       ))}
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#606B45] bg-[#F7F5EC] px-2.5 py-0.5 rounded-full border border-[#EAE6D8]">
-                      <CheckCircle2 className="w-3 h-3" /> Verified
-                    </span>
+                    <Badge
+                      variant="subtle"
+                      size="sm"
+                      className="text-[#606B45]"
+                      icon={<CheckCircle2 className="w-3 h-3" />}
+                    >
+                      Verified
+                    </Badge>
                   </div>
                   <p className="text-[#77796D] text-sm leading-relaxed mb-6">
                     &ldquo;{review.text}&rdquo;
@@ -414,9 +419,7 @@ async function HomePageContent() {
                 </div>
 
                 <div className="flex items-center gap-3 pt-4 border-t border-[#F7F5EC]">
-                  <div className="w-9 h-9 bg-[#606B45] rounded-full flex items-center justify-center text-white text-xs font-semibold">
-                    {review.avatar}
-                  </div>
+                  <Avatar initials={review.avatar} size="md" className="rounded-full" />
                   <div>
                     <p className="text-[#292D22] font-semibold text-sm font-heading">
                       {review.name}
@@ -424,7 +427,7 @@ async function HomePageContent() {
                     <p className="text-[11px] text-[#77796D]">{review.role}</p>
                   </div>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         </div>
@@ -501,13 +504,7 @@ async function HomePageContent() {
 
 export default function HomePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#F7F5EC] flex items-center justify-center">
-          <div className="w-8 h-8 rounded-full border-2 border-[#606B45] border-t-transparent animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingState fullScreen message="" />}>
       <HomePageContent />
     </Suspense>
   );

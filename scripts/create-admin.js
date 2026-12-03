@@ -1,65 +1,112 @@
-/**
- * Trusted Admin Creation & Promotion CLI Script
- * Run via: node --env-file=.env.local scripts/create-admin.js <email> <password> <name>
- * Or simply: node --env-file=.env.local scripts/create-admin.js admin@mayurposhak.com
- */
-
 import mongoose from "mongoose";
-import bcrypt from "bcryptjs";
+import connectDB from "../lib/db.js";
+import User from "../models/User.js";
+import Role from "../models/Role.js";
+import RbacBootstrap from "../models/RbacBootstrap.js";
+import { seedBuiltInRoles } from "../services/rbac/roles.service.js";
 
-const MONGODB_URI = process.env.MONGODB_URI;
-
-if (!MONGODB_URI) {
-  console.error("Error: MONGODB_URI is not set in environment");
-  process.exit(1);
-}
-
-const email = process.argv[2] || "admin@mayurposhak.com";
-const password = process.argv[3] || "Admin@Mayur2026!";
-const name = process.argv[4] || "Mayur Admin";
+const BOOTSTRAP_ID = "initial-super-admin";
 
 async function main() {
-  console.log(`Connecting to MongoDB at: ${MONGODB_URI}...`);
-  await mongoose.connect(MONGODB_URI);
-  console.log("Connected successfully.");
+  const bootstrapEmail = process.env.SUPER_ADMIN_BOOTSTRAP_EMAIL
+    ?.trim()
+    .toLowerCase();
 
-  // Import User model
-  const { default: User } = await import("../models/User.js");
-
-  const normalizedEmail = email.trim().toLowerCase();
-  let user = await User.findOne({ email: normalizedEmail });
-
-  if (user) {
-    console.log(`Existing user found with email: ${normalizedEmail}`);
-    user.role = "admin";
-    if (password) {
-      user.password = password; // Will be hashed by pre-save hook
-    }
-    await user.save();
-    console.log(`User ${normalizedEmail} successfully promoted to ADMIN role.`);
-  } else {
-    console.log(`Creating new Admin user: ${normalizedEmail}...`);
-    user = await User.create({
-      name,
-      email: normalizedEmail,
-      password,
-      role: "admin",
-    });
-    console.log(`Admin user successfully created with email: ${normalizedEmail}`);
+  if (!bootstrapEmail) {
+    throw new Error(
+      "Set SUPER_ADMIN_BOOTSTRAP_EMAIL to the existing trusted admin account before running this one-time bootstrap.",
+    );
   }
 
-  console.log("\n--- Admin Credentials ---");
-  console.log(`Name:  ${user.name}`);
-  console.log(`Email: ${user.email}`);
-  console.log(`Role:  ${user.role}`);
-  console.log("-------------------------\n");
+  await connectDB();
 
-  await mongoose.disconnect();
-  console.log("Done.");
-  process.exit(0);
+  const user = await User.findOne({
+    email: bootstrapEmail,
+    role: "admin",
+    isActive: { $ne: false },
+  });
+  if (!user) {
+    throw new Error(
+      "The configured email must belong to an existing active admin account. No account was created.",
+    );
+  }
+
+  await seedBuiltInRoles();
+  const superAdminRole = await Role.findOne({ systemKey: "super_admin" });
+  if (!superAdminRole) {
+    throw new Error("The Super Admin role could not be initialized.");
+  }
+
+  const otherSuperAdmin = await User.findOne({
+    roleId: superAdminRole._id,
+    _id: { $ne: user._id },
+  }).lean();
+  if (otherSuperAdmin) {
+    throw new Error(
+      "A different account is already assigned as Super Admin; refusing to replace it.",
+    );
+  }
+
+  const bootstrap = await RbacBootstrap.findOneAndUpdate(
+    { _id: BOOTSTRAP_ID },
+    {
+      $setOnInsert: {
+        user: user._id,
+        email: bootstrapEmail,
+        claimedAt: new Date(),
+      },
+    },
+    { upsert: true, new: true },
+  );
+  if (
+    bootstrap.user.toString() !== user._id.toString() ||
+    bootstrap.email !== bootstrapEmail
+  ) {
+    throw new Error(
+      "The one-time Super Admin bootstrap has already been claimed by another account.",
+    );
+  }
+
+  const previousRoleId = user.roleId?.toString() || null;
+  if (previousRoleId !== superAdminRole._id.toString()) {
+    await Role.updateOne(
+      { _id: superAdminRole._id },
+      { $inc: { assignedUserCount: 1 } },
+    );
+    try {
+      user.roleId = superAdminRole._id;
+      await user.save();
+    } catch (error) {
+      await Role.updateOne(
+        { _id: superAdminRole._id, assignedUserCount: { $gt: 0 } },
+        { $inc: { assignedUserCount: -1 } },
+      );
+      throw error;
+    }
+
+    if (previousRoleId) {
+      await Role.updateOne(
+        { _id: previousRoleId, assignedUserCount: { $gt: 0 } },
+        { $inc: { assignedUserCount: -1 } },
+      );
+    }
+  }
+
+  if (!bootstrap.completedAt) {
+    bootstrap.completedAt = new Date();
+    await bootstrap.save();
+  }
+
+  console.log(`Super Admin bootstrap complete for ${bootstrapEmail}.`);
 }
 
-main().catch((err) => {
-  console.error("Admin setup failed:", err);
-  process.exit(1);
-});
+main()
+  .catch((error) => {
+    console.error("Super Admin bootstrap failed:", error.message);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+  });

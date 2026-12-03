@@ -9,6 +9,9 @@ export function validateNewProductInput(body) {
   if (!body.category || typeof body.category !== "string") {
     return "Product category is required";
   }
+  if (typeof body.SKU !== "string" || !body.SKU.trim()) {
+    return "Master SKU is required";
+  }
   const price = Number(body.price);
   if (Number.isNaN(price) || price < 0) {
     return "Valid selling price greater than or equal to 0 is required";

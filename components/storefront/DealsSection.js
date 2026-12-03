@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Clock, ArrowRight, Flame } from "lucide-react";
 import { products as staticProducts } from "@/data/products";
 import ProductCard from "@/components/products/ProductCard";
+import { Badge, Button } from "@/components/ui";
+import { Container } from "@/components/layout";
 
 export default function DealsSection({ products: passedProducts }) {
   const [dealProducts, setDealProducts] = useState(
@@ -72,13 +74,17 @@ export default function DealsSection({ products: passedProducts }) {
   const pad = (n) => String(n).padStart(2, "0");
 
   return (
-    <section className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-12 sm:py-20">
+    <Container as="section" className="py-12 sm:py-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-10">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-[#606B45] bg-white border border-[#EAE6D8] px-3 py-1 rounded-full text-[10px] sm:text-[11px] tracking-widest uppercase font-semibold mb-2 sm:mb-3">
-            <Flame className="w-3.5 h-3.5 text-[#606B45]" />
+          <Badge
+            variant="subtle"
+            size="sm"
+            className="bg-white text-[#606B45] tracking-widest uppercase mb-2 sm:mb-3"
+            icon={<Flame className="w-3.5 h-3.5 text-[#606B45]" />}
+          >
             Seasonal Markdowns
-          </span>
+          </Badge>
           <h2 className="text-2xl sm:text-4xl font-semibold text-[#292D22]">
             Flash Deals & Special Offers
           </h2>
@@ -106,20 +112,23 @@ export default function DealsSection({ products: passedProducts }) {
             </div>
           </div>
 
-          <Link
+          <Button
             href="/products"
-            className="hidden sm:inline-flex items-center gap-1.5 mp-btn-outline px-4 py-2 text-xs"
+            variant="outline"
+            size="sm"
+            rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+            className="hidden sm:inline-flex"
           >
-            All Deals <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+            All Deals
+          </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
         {dealProducts.map((p) => (
-          <ProductCard key={p.id} product={p} />
+          <ProductCard key={p.id || p._id} product={p} />
         ))}
       </div>
-    </section>
+    </Container>
   );
 }

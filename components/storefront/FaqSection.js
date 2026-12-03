@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { ChevronDown, HelpCircle, ArrowRight } from "lucide-react";
+import { Badge, Button } from "@/components/ui";
+import { Container } from "@/components/layout";
 
 const FAQ_ITEMS = [
   {
@@ -32,11 +33,16 @@ export default function FaqSection() {
 
   return (
     <section className="bg-white border-y border-[#EAE6D8] py-12 sm:py-20">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <Container size="md">
         <div className="text-center mb-8 sm:mb-12">
-          <span className="inline-flex items-center gap-1.5 text-[#606B45] bg-[#F7F5EC] border border-[#EAE6D8] px-3 py-1 rounded-full text-[10px] sm:text-[11px] tracking-widest uppercase font-semibold mb-2 sm:mb-3">
-            <HelpCircle className="w-3.5 h-3.5" /> Need Help?
-          </span>
+          <Badge
+            variant="subtle"
+            size="sm"
+            className="text-[#606B45] tracking-widest uppercase mb-2 sm:mb-3"
+            icon={<HelpCircle className="w-3.5 h-3.5" />}
+          >
+            Need Help?
+          </Badge>
           <h2 className="text-2xl sm:text-4xl font-semibold text-[#292D22]">
             Frequently Asked Questions
           </h2>
@@ -83,14 +89,16 @@ export default function FaqSection() {
         </div>
 
         <div className="mt-8 text-center">
-          <Link
+          <Button
             href="/products"
-            className="mp-btn-outline inline-flex items-center gap-2 px-6 py-2.5 text-xs"
+            variant="outline"
+            size="md"
+            rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
           >
-            Continue Exploring Store <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+            Continue Exploring Store
+          </Button>
         </div>
-      </div>
+      </Container>
     </section>
   );
 }

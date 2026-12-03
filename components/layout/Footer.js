@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Leaf, Share2, Mail, MapPin, Phone, ArrowRight } from "lucide-react";
 import { FaInstagram, FaTwitter } from "react-icons/fa";
 import { useCart } from "@/contexts/CartContext";
+import { Badge, Button, Input } from "@/components/ui";
+import { Container } from "@/components/layout";
 
 export default function Footer() {
   const { showToast } = useCart();
@@ -27,9 +29,13 @@ export default function Footer() {
       <div className="bg-[#414B30] py-12 px-4 border-b border-[#606B45]/30">
         <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="text-center md:text-left">
-            <span className="inline-block text-[11px] font-semibold uppercase tracking-widest text-[#EAE6D8] bg-[#606B45]/60 px-3 py-1 rounded-full mb-2">
+            <Badge
+              variant="primary"
+              size="sm"
+              className="uppercase tracking-widest bg-[#606B45]/60 border-transparent text-[#EAE6D8] mb-2"
+            >
               Join the Club
-            </span>
+            </Badge>
             <h3 className="text-2xl font-semibold text-white">Stay in the loop</h3>
             <p className="text-[#EAE6D8]/80 text-sm mt-1">
               New arrivals, exclusive member drops and timeless styling notes.
@@ -40,26 +46,30 @@ export default function Footer() {
             onSubmit={handleSubscribe}
             className="flex flex-col sm:flex-row gap-2.5 w-full md:w-auto md:min-w-[380px]"
           >
-            <input
+            <Input
               type="email"
               required
+              size="lg"
               value={newsletterEmail}
               onChange={(e) => setNewsletterEmail(e.target.value)}
               placeholder="Enter your email address"
-              className="flex-1 px-4 py-3 rounded-xl bg-[#292D22] border border-[#606B45]/40 text-[#EAE6D8] placeholder-[#858E69] outline-none focus:ring-2 focus:ring-[#858E69] text-sm"
+              wrapperClassName="flex-1"
+              className="bg-[#292D22] border-[#606B45]/40 text-[#EAE6D8] placeholder-[#858E69] focus:bg-[#292D22] focus:border-[#858E69] focus:ring-[#858E69]/30"
             />
-            <button
+            <Button
               type="submit"
-              className="bg-[#606B45] hover:bg-[#858E69] text-white px-6 py-3 rounded-xl text-sm font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1.5 shadow-xs"
+              size="lg"
+              rightIcon={<ArrowRight className="w-4 h-4" />}
+              className="hover:bg-[#858E69]"
             >
-              Subscribe <ArrowRight className="w-4 h-4" />
-            </button>
+              Subscribe
+            </Button>
           </form>
         </div>
       </div>
 
       {/* Main Footer Grid */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+      <Container className="py-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand */}
           <div>
@@ -177,7 +187,7 @@ export default function Footer() {
             </a>
           </div>
         </div>
-      </div>
+      </Container>
     </footer>
   );
 }

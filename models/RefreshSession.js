@@ -26,6 +26,17 @@ const RefreshSessionSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    replacementTokenRecovery: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    replacementTokenRecoveryExpiresAt: {
+      type: Date,
+      default: null,
+      index: true,
+      select: false,
+    },
     ipAddress: {
       type: String,
       default: null,

@@ -1,6 +1,7 @@
-import { authenticateRequest } from "@/middleware/auth";
+import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import { validateCheckoutInput, validateCancelOrderInput } from "@/validators/orders";
+import { ORDER_STATUS, PAYMENT_METHOD, PAYMENT_STATUS } from "@/models/Order";
 import {
   verifyAndCalculateOrderData,
   createOrder,
@@ -15,9 +16,11 @@ import { createStripeCheckoutSession } from "@/services/orders/stripe.service";
  * Authenticates customer, calculates server prices & stock, creates pending order & Stripe session
  */
 export async function createCheckout(request) {
+  let order;
+
   try {
     // Authenticate if credentials are provided; allow guest checkout otherwise
-    const authResult = await authenticateRequest(request, { checkDatabase: false });
+    const authResult = await authenticateRequest(request);
     const userId = authResult.authenticated ? authResult.user.id : null;
 
     const body = await request.json().catch(() => null);
@@ -37,27 +40,68 @@ export async function createCheckout(request) {
     });
 
     // 2. Create pending order in database
-    const order = await createOrder(orderData);
+    order = await createOrder(orderData);
 
-    // 3. Create Stripe Checkout Session
-    const origin = request.headers.get("origin") || request.nextUrl?.origin;
-    const { sessionUrl, sessionId } = await createStripeCheckoutSession({
-      order,
-      origin,
-    });
+    // 3. Create Stripe Checkout Session only for Stripe orders
+    if (order.paymentMethod === PAYMENT_METHOD.STRIPE) {
+      const origin = request.headers.get("origin") || request.nextUrl?.origin;
+      const { sessionUrl, sessionId } = await createStripeCheckoutSession({
+        order,
+        origin,
+      });
+
+      return jsonSuccess(
+        {
+          orderId: order._id.toString(),
+          orderNumber: order.orderNumber,
+          checkoutUrl: sessionUrl,
+          sessionId,
+          order: order.toSafeObject(),
+        },
+        201
+      );
+    }
 
     return jsonSuccess(
       {
         orderId: order._id.toString(),
         orderNumber: order.orderNumber,
-        checkoutUrl: sessionUrl,
-        sessionId,
+        checkoutUrl: null,
+        sessionId: null,
         order: order.toSafeObject(),
       },
       201
     );
   } catch (error) {
     console.error("[Create Checkout Error]:", error);
+
+    if (
+      order?.paymentMethod === PAYMENT_METHOD.STRIPE &&
+      !order.stripeSessionId &&
+      order.paymentStatus === PAYMENT_STATUS.PENDING
+    ) {
+      try {
+        const now = new Date();
+        order.paymentStatus = PAYMENT_STATUS.FAILED;
+        order.orderStatus = ORDER_STATUS.CANCELLED;
+        order.cancellation = {
+          isCancelled: true,
+          cancelledAt: now,
+          reason: "Stripe Checkout session could not be initialized",
+          cancelledBy: "system",
+        };
+        order.statusHistory.push({
+          status: ORDER_STATUS.CANCELLED,
+          note: "Stripe Checkout session could not be initialized",
+          updatedBy: "system",
+          timestamp: now,
+        });
+        await order.save();
+      } catch (cleanupError) {
+        console.error("[Checkout Order Cleanup Error]:", cleanupError);
+      }
+    }
+
     return jsonError(error.message || "Failed to process checkout", 400);
   }
 }
@@ -109,7 +153,7 @@ export async function getCustomerOrder(request, context) {
     const isOwner =
       order.user &&
       (order.user._id ? order.user._id.toString() : order.user.toString()) === authResult.user.id;
-    const isAdmin = authResult.user.role === "admin";
+    const isAdmin = hasPermission(authResult.user, "orders.view");
 
     if (!isOwner && !isAdmin) {
       return jsonError("You are not authorized to view this order", 403);

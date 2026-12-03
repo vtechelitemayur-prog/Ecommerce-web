@@ -4,24 +4,20 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Lock,
   Mail,
   User,
   Leaf,
-  Eye,
-  EyeOff,
   CheckCircle2,
-  AlertCircle,
-  Loader2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { Alert, Button, Card, FormField, Input } from "@/components/ui";
+import { PasswordInput } from "@/components/forms";
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -43,7 +39,7 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-[85vh] bg-[#F7F5EC] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white rounded-3xl border border-[#EAE6D8] p-8 sm:p-10 shadow-sm">
+      <Card radius="xl" padding="lg" className="w-full max-w-md sm:p-10 shadow-sm">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs text-[#77796D] hover:text-[#292D22] transition-colors mb-6 font-medium"
@@ -65,10 +61,9 @@ export default function RegisterPage() {
         </div>
 
         {errorMessage && (
-          <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-red-800 text-xs animate-fade-in">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <span>{errorMessage}</span>
-          </div>
+          <Alert variant="error" className="mb-5">
+            {errorMessage}
+          </Alert>
         )}
 
         {isSubmitted ? (
@@ -83,103 +78,66 @@ export default function RegisterPage() {
               Welcome, <strong className="text-[#292D22]">{fullName}</strong>. Your Mayur Poshak customer profile is ready.
             </p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Link
-                href="/login"
-                className="mp-btn-primary px-7 py-3 text-sm text-center"
-              >
+              <Button href="/login" size="lg">
                 Sign In Now
-              </Link>
-              <Link
-                href="/products"
-                className="mp-btn-outline px-7 py-3 text-sm text-center"
-              >
+              </Button>
+              <Button href="/products" variant="outline" size="lg">
                 Explore Collection
-              </Link>
+              </Button>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[#292D22] mb-1.5">
-                Full name
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#77796D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Mayur Sharma"
-                  className="mp-input pl-10 pr-4 py-3"
-                  disabled={isSubmitting}
-                />
-              </div>
-            </div>
+            <FormField label="Full name" htmlFor="register-name" required>
+              <Input
+                id="register-name"
+                type="text"
+                required
+                size="lg"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Mayur Sharma"
+                leftIcon={<User className="w-4 h-4" />}
+                disabled={isSubmitting}
+              />
+            </FormField>
 
-            <div>
-              <label className="block text-xs font-medium text-[#292D22] mb-1.5">
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#77796D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="mp-input pl-10 pr-4 py-3"
-                  disabled={isSubmitting}
-                />
-              </div>
-            </div>
+            <FormField label="Email address" htmlFor="register-email" required>
+              <Input
+                id="register-email"
+                type="email"
+                required
+                size="lg"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                leftIcon={<Mail className="w-4 h-4" />}
+                disabled={isSubmitting}
+              />
+            </FormField>
 
-            <div>
-              <label className="block text-xs font-medium text-[#292D22] mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#77796D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  minLength={6}
-                  className="mp-input pl-10 pr-10 py-3"
-                  disabled={isSubmitting}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Toggle password visibility"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#77796D] hover:text-[#292D22] p-1"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
+            <FormField label="Password" htmlFor="register-password" required>
+              <PasswordInput
+                id="register-password"
+                required
+                size="lg"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 6 characters"
+                minLength={6}
+                disabled={isSubmitting}
+              />
+            </FormField>
 
-            <button
+            <Button
               type="submit"
-              disabled={isSubmitting}
-              className="mp-btn-primary w-full py-3.5 text-sm shadow-xs mt-2 flex items-center justify-center gap-2"
+              fullWidth
+              size="lg"
+              loading={isSubmitting}
+              className="mt-2"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Creating Account...
-                </>
-              ) : (
-                "Create Account"
-              )}
-            </button>
+              {isSubmitting ? "Creating Account..." : "Create Account"}
+            </Button>
 
             <p className="text-center text-xs text-[#77796D] pt-5 border-t border-[#EAE6D8] mt-6">
               Already have an account?{" "}
@@ -192,7 +150,7 @@ export default function RegisterPage() {
             </p>
           </form>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

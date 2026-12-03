@@ -101,5 +101,34 @@ export function validateAdminRefund(body) {
     return "Refund reason must be a string";
   }
 
+  if (reason && reason.trim().length > 300) {
+    return "Refund reason cannot exceed 300 characters";
+  }
+
+  return null;
+}
+
+export function validateAdminOrdersQuery({ startDate, endDate } = {}) {
+  let parsedStart = null;
+  let parsedEnd = null;
+
+  if (startDate) {
+    parsedStart = new Date(startDate);
+    if (Number.isNaN(parsedStart.getTime())) {
+      return "Invalid start date filter";
+    }
+  }
+
+  if (endDate) {
+    parsedEnd = new Date(endDate);
+    if (Number.isNaN(parsedEnd.getTime())) {
+      return "Invalid end date filter";
+    }
+  }
+
+  if (parsedStart && parsedEnd && parsedStart > parsedEnd) {
+    return "Start date cannot be later than end date";
+  }
+
   return null;
 }

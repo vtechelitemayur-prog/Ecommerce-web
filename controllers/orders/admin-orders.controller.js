@@ -1,11 +1,11 @@
-import { authenticateRequest, hasRole } from "@/middleware/auth";
+import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
-import { USER_ROLES } from "@/constants/auth";
 import { ORDER_STATUS } from "@/models/Order";
 import {
   validateAdminStatusUpdate,
   validateAdminRefund,
   validateCancelOrderInput,
+  validateAdminOrdersQuery,
 } from "@/validators/orders";
 import {
   getAdminOrders,
@@ -25,8 +25,8 @@ export async function listAllOrders(request) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Administrator access required", 403);
+    if (!hasPermission(authResult.user, "orders.view")) {
+      return jsonError("Forbidden: Order viewing permission required", 403);
     }
 
     const { searchParams } = new URL(request.url);
@@ -38,6 +38,12 @@ export async function listAllOrders(request) {
     const startDate = searchParams.get("startDate") || "";
     const endDate = searchParams.get("endDate") || "";
     const sort = searchParams.get("sort") || "newest";
+    const includeStats = searchParams.get("includeStats") !== "false";
+
+    const queryValidationError = validateAdminOrdersQuery({ startDate, endDate });
+    if (queryValidationError) {
+      return jsonError(queryValidationError, 400);
+    }
 
     const data = await getAdminOrders({
       page,
@@ -48,6 +54,7 @@ export async function listAllOrders(request) {
       startDate,
       endDate,
       sort,
+      includeStats,
     });
     return jsonSuccess(data);
   } catch (error) {
@@ -67,8 +74,8 @@ export async function getAdminOrder(request, context) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Administrator access required", 403);
+    if (!hasPermission(authResult.user, "orders.view")) {
+      return jsonError("Forbidden: Order viewing permission required", 403);
     }
 
     const params = await context.params;
@@ -79,7 +86,16 @@ export async function getAdminOrder(request, context) {
       return jsonError("Order not found", 404);
     }
 
-    return jsonSuccess({ order: order.toSafeObject() });
+    const safeOrder = order.toSafeObject();
+    if (order.user && typeof order.user === "object" && order.user._id) {
+      safeOrder.user = {
+        id: order.user._id.toString(),
+        name: order.user.name,
+        email: order.user.email,
+      };
+    }
+
+    return jsonSuccess({ order: safeOrder });
   } catch (error) {
     console.error("[Admin Get Order Error]:", error);
     return jsonError(error.message || "Failed to retrieve order", 500);
@@ -97,8 +113,8 @@ export async function updateOrderStatus(request, context) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Administrator access required", 403);
+    if (!hasPermission(authResult.user, "orders.update")) {
+      return jsonError("Forbidden: Order update permission required", 403);
     }
 
     const params = await context.params;
@@ -138,8 +154,8 @@ export async function cancelOrderAdmin(request, context) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Administrator access required", 403);
+    if (!hasPermission(authResult.user, "orders.cancel")) {
+      return jsonError("Forbidden: Order cancellation permission required", 403);
     }
 
     const params = await context.params;
@@ -179,8 +195,8 @@ export async function refundOrderAdmin(request, context) {
       return jsonError(authResult.error, authResult.status);
     }
 
-    if (!hasRole(authResult.user, USER_ROLES.ADMIN)) {
-      return jsonError("Forbidden: Administrator access required", 403);
+    if (!hasPermission(authResult.user, "orders.refund")) {
+      return jsonError("Forbidden: Order refund permission required", 403);
     }
 
     const params = await context.params;

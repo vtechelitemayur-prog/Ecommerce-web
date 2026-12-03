@@ -7,9 +7,14 @@ export async function findUserByEmail(email, { includePassword = false } = {}) {
   return includePassword ? query.select("+password") : query;
 }
 
-export async function findUserById(userId, { lean = true } = {}) {
+export async function findUserById(
+  userId,
+  { lean = true, includePassword = false } = {},
+) {
   await connectDB();
-  const query = User.findById(userId).select("-password");
+  const query = User.findById(userId).select(
+    includePassword ? "+password" : "-password",
+  );
   return lean ? query.lean() : query;
 }
 
