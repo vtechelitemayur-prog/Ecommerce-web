@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Star,
   Truck,
@@ -20,13 +21,34 @@ import ProductCard from "@/components/products/ProductCard";
 import { Badge, Breadcrumb, Button, Card } from "@/components/ui";
 import { Container } from "@/components/layout";
 import { QuantityStepper } from "@/components/forms";
+import {
+  getAvailableProductStock,
+  getFirstAvailableProductVariant,
+} from "@/utils/product-inventory";
 
 export default function ProductDetailClient({ product, relatedProducts: initialRelated = [] }) {
+  const router = useRouter();
   const { addToCart, openCheckout, toggleWishlist, isWishlisted } = useCart();
   const [selectedImage, setSelectedImage] = useState(0);
-  const [selectedSize, setSelectedSize] = useState(product.sizes?.[0] || "");
-  const [selectedColor, setSelectedColor] = useState(product.colors?.[0] || "");
+  const firstAvailableVariant = getFirstAvailableProductVariant(product);
+  const [selectedSize, setSelectedSize] = useState(
+    firstAvailableVariant?.size || product.sizes?.[0] || "",
+  );
+  const [selectedColor, setSelectedColor] = useState(
+    firstAvailableVariant?.color || product.colors?.[0] || "",
+  );
   const [quantity, setQuantity] = useState(1);
+
+  useEffect(() => {
+    const refreshInventory = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    document.addEventListener("visibilitychange", refreshInventory);
+
+    return () => {
+      document.removeEventListener("visibilitychange", refreshInventory);
+    };
+  }, [router]);
 
   const wishlisted = isWishlisted(product.id);
   const images =
@@ -40,7 +62,18 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
         .filter((p) => p.category === product.category && p.id !== product.id)
         .slice(0, 4);
 
-  const isOutOfStock = product.stock !== undefined && product.stock <= 0;
+  const availableStock = getAvailableProductStock(
+    product,
+    selectedSize,
+    selectedColor,
+  );
+  const isOutOfStock = availableStock <= 0;
+
+  useEffect(() => {
+    setQuantity((current) =>
+      availableStock > 0 ? Math.min(current, availableStock) : 1,
+    );
+  }, [availableStock]);
 
   const discount = product.originalPrice
     ? Math.round(
@@ -159,7 +192,10 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                   {product.category}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#606B45] bg-[#F7F5EC] border border-[#EAE6D8] px-2.5 py-0.5 rounded-full">
-                  <CheckCircle2 className="w-3 h-3" /> In Stock
+                  <CheckCircle2 className="w-3 h-3" />
+                  {isOutOfStock
+                    ? "Out of Stock"
+                    : `${availableStock} in stock`}
                 </span>
               </div>
 
@@ -224,8 +260,15 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                       <button
                         key={c}
                         type="button"
-                        onClick={() => setSelectedColor(c)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-all ${
+                        onClick={() => {
+                          setSelectedColor(c);
+                          setQuantity(1);
+                        }}
+                        disabled={
+                          product.variants?.length > 0 &&
+                          getAvailableProductStock(product, selectedSize, c) <= 0
+                        }
+                        className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
                           selectedColor === c
                             ? "bg-[#292D22] text-white border-[#292D22] shadow-2xs"
                             : "bg-[#F7F5EC] text-[#292D22] border-[#EAE6D8] hover:border-[#606B45]"
@@ -254,8 +297,25 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                       <button
                         key={s}
                         type="button"
-                        onClick={() => setSelectedSize(s)}
-                        className={`min-w-[44px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-all ${
+                        onClick={() => {
+                          setSelectedSize(s);
+                          const nextVariant = product.variants?.find(
+                            (variant) =>
+                              variant.size?.toLowerCase() === s.toLowerCase() &&
+                              Number(variant.stock) > 0,
+                          );
+                          if (nextVariant) setSelectedColor(nextVariant.color);
+                          setQuantity(1);
+                        }}
+                        disabled={
+                          product.variants?.length > 0 &&
+                          !product.variants.some(
+                            (variant) =>
+                              variant.size?.toLowerCase() === s.toLowerCase() &&
+                              Number(variant.stock) > 0,
+                          )
+                        }
+                        className={`min-w-[44px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
                           selectedSize === s
                             ? "bg-[#606B45] text-white border-[#606B45] shadow-2xs"
                             : "bg-[#F7F5EC] text-[#292D22] border-[#EAE6D8] hover:border-[#606B45]"
@@ -276,7 +336,8 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                     size="md"
                     value={quantity}
                     onDecrease={() => setQuantity((q) => Math.max(1, q - 1))}
-                    onIncrease={() => setQuantity((q) => q + 1)}
+                    onIncrease={() => setQuantity((q) => Math.min(availableStock, q + 1))}
+                    max={availableStock}
                     className="justify-between sm:justify-start"
                   />
 
@@ -295,11 +356,15 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                     variant="dark"
                     size="lg"
                     onClick={handleBuyNow}
-                    disabled={isOutOfStock}
+                    disabled={isOutOfStock || quantity > availableStock}
                     leftIcon={<Zap className="w-4 h-4 text-[#858E69]" />}
                     className={isOutOfStock ? "bg-[#EAE6D8] text-[#77796D]" : undefined}
                   >
-                    {isOutOfStock ? "Out of Stock" : "Buy Now"}
+                    {isOutOfStock
+                      ? "Out of Stock"
+                      : quantity > availableStock
+                        ? "Insufficient Stock"
+                        : "Buy Now"}
                   </Button>
                 </div>
               </div>

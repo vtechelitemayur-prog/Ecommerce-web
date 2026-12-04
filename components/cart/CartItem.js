@@ -6,6 +6,7 @@ import { Trash2 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { Badge, Button, Card } from "@/components/ui";
 import { QuantityStepper } from "@/components/forms";
+import { getAvailableProductStock } from "@/utils/product-inventory";
 
 export default function CartItem({ item }) {
   const { increaseQuantity, decreaseQuantity, removeFromCart } = useCart();
@@ -96,6 +97,11 @@ export default function CartItem({ item }) {
             value={item.quantity}
             onDecrease={handleDecrease}
             onIncrease={handleIncrease}
+            max={getAvailableProductStock(
+              item,
+              item.selectedSize,
+              item.selectedColor,
+            )}
             size="sm"
           />
 

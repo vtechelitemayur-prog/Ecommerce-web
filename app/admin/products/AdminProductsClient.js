@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import Image from "next/image";
 import {
   Plus,
@@ -15,6 +14,7 @@ import {
   MoreHorizontal,
   Star,
   Sparkles,
+  ChevronDown,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -38,6 +38,11 @@ import {
 } from "@/components/ui";
 import { ConfirmDialog, EmptyState, ErrorState } from "@/components/feedback";
 import { SearchInput } from "@/components/forms";
+import ProductForm from "@/components/admin/products/ProductForm";
+import {
+  getProductStockStatus,
+  LOW_STOCK_THRESHOLD,
+} from "@/utils/product-inventory";
 
 const EditProductClient = dynamic(
   () => import("./edit/[id]/EditProductClient"),
@@ -59,6 +64,63 @@ const EditProductClient = dynamic(
     ),
   },
 );
+
+function getVariantStockDropdownItems(variants) {
+  return [
+    {
+      type: "header",
+      content: (
+        <p className="text-xs font-semibold text-[#292D22]">
+          Variant inventory
+        </p>
+      ),
+    },
+    ...variants.map((variant) => {
+      const status = getProductStockStatus(variant.stock);
+      return {
+        type: "content",
+        className: "px-3.5 py-2 border-b border-[#F7F5EC] last:border-0",
+        content: (
+          <div
+            key={variant._id || variant.sku || `${variant.color}-${variant.size}`}
+            className="flex items-center justify-between gap-3 text-xs"
+          >
+            <div className="min-w-0">
+              <p className="font-medium text-[#292D22]">
+                {variant.color || "Standard"} / {variant.size || "Standard"}
+              </p>
+              {variant.sku && (
+                <p className="truncate font-mono text-[10px] text-[#77796D]">
+                  {variant.sku}
+                </p>
+              )}
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="font-semibold text-[#292D22]">
+                {variant.stock} available
+              </p>
+              <p
+                className={
+                  status === "out-of-stock"
+                    ? "text-red-600"
+                    : status === "low-stock"
+                      ? "text-amber-700"
+                      : "text-emerald-700"
+                }
+              >
+                {status === "out-of-stock"
+                  ? "Out of Stock"
+                  : status === "low-stock"
+                    ? "Low Stock"
+                    : "In Stock"}
+              </p>
+            </div>
+          </div>
+        ),
+      };
+    }),
+  ];
+}
 
 const PRODUCT_STATUS_BADGE = {
   active: { label: "Active", variant: "success" },
@@ -147,6 +209,10 @@ export default function AdminProductsClient() {
   const [productToDelete, setProductToDelete] = useState(null);
   const [editingProductId, setEditingProductId] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const [hasUnsavedCreateChanges, setHasUnsavedCreateChanges] = useState(false);
+  const [showDiscardCreateDialog, setShowDiscardCreateDialog] = useState(false);
   const requestSeqRef = useRef(0);
   const requestControllerRef = useRef(null);
   const countsLoadedRef = useRef(false);
@@ -169,9 +235,10 @@ export default function AdminProductsClient() {
     const controller = new AbortController();
     requestControllerRef.current = controller;
     const seq = ++requestSeqRef.current;
+    const silent = options?.silent === true;
     const includeCounts = options?.includeCounts ?? !countsLoadedRef.current;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setFetchError("");
 
       const params = new URLSearchParams({
@@ -216,7 +283,9 @@ export default function AdminProductsClient() {
       if (controller.signal.aborted || seq !== requestSeqRef.current) return;
       console.error("Error fetching admin products:", err);
       setFetchError(err.message || "Could not load products");
-      showToast(err.message || "Could not load products", "error", "Error");
+      if (!silent) {
+        showToast(err.message || "Could not load products", "error", "Error");
+      }
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
@@ -260,6 +329,30 @@ export default function AdminProductsClient() {
     return () => {
       requestSeqRef.current += 1;
       requestControllerRef.current?.abort();
+    };
+  }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchProducts]);
+
+  useEffect(() => {
+    if (
+      authLoading ||
+      !isAuthenticated ||
+      !isAdmin ||
+      !hasPermission("products.view")
+    ) {
+      return;
+    }
+
+    const refreshVisibleProducts = () => {
+      if (document.visibilityState === "visible") {
+        void fetchProducts({ silent: true, includeCounts: true });
+      }
+    };
+    const interval = setInterval(refreshVisibleProducts, 15000);
+    document.addEventListener("visibilitychange", refreshVisibleProducts);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleProducts);
     };
   }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchProducts]);
 
@@ -324,6 +417,56 @@ export default function AdminProductsClient() {
     void fetchProducts({ includeCounts: true });
   };
 
+  const handleRequestCreateClose = () => {
+    if (isCreatingProduct) return;
+    if (hasUnsavedCreateChanges) {
+      setShowDiscardCreateDialog(true);
+      return;
+    }
+    setIsCreateModalOpen(false);
+  };
+
+  const handleDiscardCreate = () => {
+    setShowDiscardCreateDialog(false);
+    setHasUnsavedCreateChanges(false);
+    setIsCreateModalOpen(false);
+  };
+
+  const handleCreateProduct = async (productData) => {
+    if (isCreatingProduct) return;
+    try {
+      setIsCreatingProduct(true);
+      const res = await authFetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(productData),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to create product");
+      }
+
+      showToast(
+        `Product "${data.product.name}" created successfully!`,
+        "success",
+        data.product.status === "draft"
+          ? "Draft Saved"
+          : data.product.status === "archived"
+            ? "Product Archived"
+            : "Product Created",
+      );
+      setHasUnsavedCreateChanges(false);
+      setIsCreateModalOpen(false);
+      await fetchProducts({ includeCounts: true });
+    } catch (err) {
+      console.error("Create product failed:", err);
+      showToast(err.message || "An error occurred", "error", "Submission Failed");
+    } finally {
+      setIsCreatingProduct(false);
+    }
+  };
+
   const canEdit = hasPermission("products.edit");
   const canCreate = hasPermission("products.create");
   const canDelete = hasPermission("products.delete");
@@ -332,7 +475,11 @@ export default function AdminProductsClient() {
     { id: "all", label: "All Items", count: counts.total },
     { id: "active", label: "Active", count: counts.active },
     { id: "draft", label: "Drafts", count: counts.draft },
-    { id: "low-stock", label: "Low Stock (≤5)", count: counts.lowStock },
+    {
+      id: "low-stock",
+      label: `Low Stock (≤${LOW_STOCK_THRESHOLD})`,
+      count: counts.lowStock,
+    },
     { id: "archived", label: "Archived", count: counts.archived },
   ];
 
@@ -482,7 +629,8 @@ export default function AdminProductsClient() {
           </Button>
           {canCreate && (
             <Button
-              href="/admin/products/add"
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
               size="sm"
               leftIcon={<Plus className="w-3.5 h-3.5" />}
             >
@@ -603,14 +751,6 @@ export default function AdminProductsClient() {
                 <Button variant="outline" size="sm" onClick={resetFilters}>
                   Reset Filters
                 </Button>
-              ) : canCreate ? (
-                <Button
-                  href="/admin/products/add"
-                  size="sm"
-                  leftIcon={<Plus className="w-3.5 h-3.5" />}
-                >
-                  Add New Product
-                </Button>
               ) : null
             }
           />
@@ -638,8 +778,7 @@ export default function AdminProductsClient() {
                 <TableBody>
                   {products.map((product) => {
                     const productId = product._id || product.id;
-                    const isOutOfStock = product.stock <= 0;
-                    const isLow = product.stock > 0 && product.stock <= 5;
+                    const inventoryStatus = getProductStockStatus(product.stock);
                     const imgSrc = product.image || product.images?.[0];
                     const statusBadge =
                       PRODUCT_STATUS_BADGE[product.status] ||
@@ -724,24 +863,43 @@ export default function AdminProductsClient() {
                         <TableCell>
                           <Badge
                             variant={
-                              isOutOfStock
+                              inventoryStatus === "out-of-stock"
                                 ? "danger"
-                                : isLow
+                                : inventoryStatus === "low-stock"
                                 ? "warning"
                                 : "success"
                             }
                             size="xs"
                             dot
                           >
-                            {isOutOfStock
+                            {product.stock} available ·{" "}
+                            {inventoryStatus === "out-of-stock"
                               ? "Out of Stock"
-                              : `${product.stock} in stock`}
+                              : inventoryStatus === "low-stock"
+                                ? "Low Stock"
+                                : "In Stock"}
                           </Badge>
-                          {product.variants && product.variants.length > 0 && (
-                            <p className="text-[10px] text-[#77796D] mt-0.5">
-                              {product.variants.length} variant
-                              {product.variants.length === 1 ? "" : "s"}
-                            </p>
+                          {product.variants?.length > 0 && (
+                            <div className="mt-1">
+                              <DropdownMenu
+                                align="left"
+                                menuClassName="w-72"
+                                items={getVariantStockDropdownItems(
+                                  product.variants,
+                                )}
+                                trigger={
+                                  <button
+                                    type="button"
+                                    aria-label={`View variant stock for ${product.name}`}
+                                    className="inline-flex items-center gap-1 text-[10px] font-medium text-[#606B45] hover:text-[#414B30]"
+                                  >
+                                    {product.variants.length} variant
+                                    {product.variants.length === 1 ? "" : "s"}
+                                    <ChevronDown className="h-3 w-3" />
+                                  </button>
+                                }
+                              />
+                            </div>
                           )}
                         </TableCell>
 
@@ -801,8 +959,7 @@ export default function AdminProductsClient() {
             >
               {products.map((product) => {
                 const productId = product._id || product.id;
-                const isOutOfStock = product.stock <= 0;
-                const isLow = product.stock > 0 && product.stock <= 5;
+                const inventoryStatus = getProductStockStatus(product.stock);
                 const imgSrc = product.image || product.images?.[0];
                 const isBusy = updatingProductId === productId;
                 const statusBadge =
@@ -838,6 +995,9 @@ export default function AdminProductsClient() {
                               {product.category} ·{" "}
                               {formatOrderCurrency(product.price, "usd")}
                             </p>
+                            <p className="text-[10px] text-[#77796D]">
+                              Master SKU: {product.SKU || "N/A"}
+                            </p>
                           </div>
                           {(canEdit || canDelete) && (
                             <DropdownMenu
@@ -858,19 +1018,42 @@ export default function AdminProductsClient() {
                         <div className="flex flex-wrap items-center gap-2 mt-2">
                           <Badge
                             variant={
-                              isOutOfStock
+                              inventoryStatus === "out-of-stock"
                                 ? "danger"
-                                : isLow
+                                : inventoryStatus === "low-stock"
                                 ? "warning"
                                 : "success"
                             }
                             size="xs"
                             dot
                           >
-                            {isOutOfStock
+                            {product.stock} available ·{" "}
+                            {inventoryStatus === "out-of-stock"
                               ? "Out of Stock"
-                              : `${product.stock} in stock`}
+                              : inventoryStatus === "low-stock"
+                                ? "Low Stock"
+                                : "In Stock"}
                           </Badge>
+                          {product.variants?.length > 0 && (
+                            <DropdownMenu
+                              align="left"
+                              menuClassName="w-72"
+                              items={getVariantStockDropdownItems(
+                                product.variants,
+                              )}
+                              trigger={
+                                <button
+                                  type="button"
+                                  aria-label={`View variant stock for ${product.name}`}
+                                  className="inline-flex items-center gap-1 text-[10px] font-medium text-[#606B45] hover:text-[#414B30]"
+                                >
+                                  {product.variants.length} variant
+                                  {product.variants.length === 1 ? "" : "s"}
+                                  <ChevronDown className="h-3 w-3" />
+                                </button>
+                              }
+                            />
+                          )}
                           {product.isFeatured && (
                             <Badge variant="warning" size="xs">
                               Featured
@@ -929,6 +1112,37 @@ export default function AdminProductsClient() {
           onClose={() => setEditingProductId(null)}
           onSaved={handleProductSaved}
         />
+      )}
+
+      {isCreateModalOpen && (
+        <>
+          <Modal
+            isOpen
+            onClose={handleRequestCreateClose}
+            title="Add Product"
+            description="Create a product listing with pricing, images, and inventory."
+            size="xl"
+            className="!max-w-5xl"
+            bodyClassName="p-3 sm:p-5"
+          >
+            <ProductForm
+              onSubmit={handleCreateProduct}
+              onCancel={handleRequestCreateClose}
+              onDirtyChange={setHasUnsavedCreateChanges}
+              isSubmitting={isCreatingProduct}
+            />
+          </Modal>
+          <ConfirmDialog
+            isOpen={showDiscardCreateDialog}
+            onClose={() => setShowDiscardCreateDialog(false)}
+            onConfirm={handleDiscardCreate}
+            title="Discard unsaved product?"
+            description="Your product changes will be lost if you close this window."
+            confirmLabel="Discard changes"
+            cancelLabel="Keep editing"
+            variant="warning"
+          />
+        </>
       )}
 
       {/* Delete Confirmation Dialog */}

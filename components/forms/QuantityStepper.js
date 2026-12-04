@@ -30,6 +30,7 @@ const SIZE_CLASSES = {
 export function QuantityStepper({
   value = 1,
   min = 1,
+  max = Number.POSITIVE_INFINITY,
   onIncrease,
   onDecrease,
   onRemove,
@@ -38,6 +39,7 @@ export function QuantityStepper({
 }) {
   const cfg = SIZE_CLASSES[size] || SIZE_CLASSES.sm;
   const isAtMin = value <= min;
+  const isAtMax = value >= max;
   const showRemove = isAtMin && typeof onRemove === "function";
 
   return (
@@ -80,9 +82,11 @@ export function QuantityStepper({
       <button
         type="button"
         onClick={onIncrease}
+        disabled={isAtMax}
         aria-label="Increase quantity"
         className={cn(
           "bg-white border border-[#EAE6D8] text-[#292D22] hover:bg-[#606B45] hover:text-white hover:border-[#606B45]",
+          "disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-[#292D22] disabled:hover:border-[#EAE6D8] disabled:cursor-not-allowed",
           "flex items-center justify-center transition-all shadow-2xs active:scale-95",
           cfg.btn
         )}

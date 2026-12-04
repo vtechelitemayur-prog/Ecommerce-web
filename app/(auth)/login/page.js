@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAdminLandingRoute } from "@/lib/admin-permissions";
+import { getSafeRedirectPath } from "@/utils/safe-redirect";
 import { Alert, Button, Card, FormField, Input } from "@/components/ui";
 import { PasswordInput } from "@/components/forms";
 
@@ -26,15 +27,25 @@ export default function LoginPage() {
   const [isAdminAccountError, setIsAdminAccountError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [redirectPath, setRedirectPath] = useState("/");
+
+  useEffect(() => {
+    const requestedPath = new URLSearchParams(window.location.search).get(
+      "redirect",
+    );
+    setRedirectPath(getSafeRedirectPath(requestedPath));
+  }, []);
 
   // If already authenticated: redirect staff to an allowed admin page.
   useEffect(() => {
     if (!isLoading && isAuthenticated && user) {
       if (isAdmin) {
         router.replace(getAdminLandingRoute(user) || "/admin");
+      } else if (redirectPath !== "/") {
+        router.replace(redirectPath);
       }
     }
-  }, [isLoading, isAuthenticated, isAdmin, user, router]);
+  }, [isLoading, isAuthenticated, isAdmin, user, redirectPath, router]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -47,9 +58,8 @@ export default function LoginPage() {
 
     if (result.success) {
       setIsSubmitted(true);
-      // Redirect customers to home page
       setTimeout(() => {
-        router.push("/");
+        router.replace(redirectPath);
       }, 1200);
     } else {
       setErrorMessage(result.error || "Invalid credentials");
@@ -170,7 +180,11 @@ export default function LoginPage() {
               <p>
                 Don&apos;t have an account?{" "}
                 <Link
-                  href="/register"
+                  href={
+                    redirectPath === "/"
+                      ? "/register"
+                      : `/register?redirect=${encodeURIComponent(redirectPath)}`
+                  }
                   className="text-[#606B45] font-semibold hover:underline"
                 >
                   Create customer account

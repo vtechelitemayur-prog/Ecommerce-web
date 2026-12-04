@@ -2,6 +2,7 @@
   import { revalidatePath } from "next/cache";
   import mongoose from "mongoose";
   import { slugify } from "@/models/Product";
+  import Order, { ORDER_STATUS } from "@/models/Order";
   import {
     deleteProductById,
     findProductByIdentifier,
@@ -10,6 +11,8 @@
   } from "@/services/products/products.service";
   import { authenticateRequest, hasPermission } from "@/middleware/auth";
   import { jsonError, jsonSuccess } from "@/lib/api-response";
+  import { validateProductPatch } from "@/validators/products";
+  import { findProductVariant } from "@/utils/product-inventory";
 
   /**
    * GET /api/products/[id]
@@ -95,9 +98,8 @@
       }
 
       const body = await request.json().catch(() => null);
-      if (!body) {
-        return jsonError("Invalid JSON request body", 400);
-      }
+      const validationError = validateProductPatch(body);
+      if (validationError) return jsonError(validationError, 400);
 
       const {
         name,
@@ -136,7 +138,10 @@
       }
 
       if (originalPrice !== undefined) {
-        product.originalPrice = originalPrice ? Number(originalPrice) : null;
+        product.originalPrice =
+          originalPrice === null || originalPrice === ""
+            ? null
+            : Number(originalPrice);
       }
 
       if (images !== undefined) {
@@ -179,14 +184,66 @@
       }
 
       if (variants !== undefined) {
-        product.variants = Array.isArray(variants)
-          ? variants.map((v) => ({
-              size: v.size?.trim() || "Standard",
-              color: v.color?.trim() || "Standard",
-              sku: v.sku?.trim()?.toUpperCase() || "",
-              stock: Math.max(0, parseInt(v.stock, 10) || 0),
-            }))
+        const formattedVariants = Array.isArray(variants)
+          ? variants.map((v) => {
+              const size = v.size?.trim() || "Standard";
+              const color = v.color?.trim() || "Standard";
+              const existingVariant =
+                (v._id && product.variants.id(v._id)) ||
+                findProductVariant(product.variants, size, color);
+
+              return {
+                ...(existingVariant ? { _id: existingVariant._id } : {}),
+                size,
+                color,
+                sku: v.sku?.trim()?.toUpperCase() || "",
+                stock: Number(v.stock),
+              };
+            })
           : [];
+
+        if (formattedVariants.length > 0) {
+          const reservedOrders = await Order.find({
+            inventoryDeducted: true,
+            orderStatus: {
+              $in: [
+                ORDER_STATUS.PENDING,
+                ORDER_STATUS.CONFIRMED,
+                ORDER_STATUS.PROCESSING,
+                ORDER_STATUS.SHIPPED,
+              ],
+            },
+            "items.product": product._id,
+          })
+            .select("items")
+            .lean();
+          const reservedItems = reservedOrders
+            .flatMap((order) => order.items)
+            .filter(
+              (item) => item.product.toString() === product._id.toString(),
+            );
+          const removesReservedVariant = reservedItems.some(
+            (item) =>
+              !formattedVariants.some(
+                (variant) =>
+                  (item.variantId &&
+                    variant._id?.toString() === item.variantId.toString()) ||
+                  findProductVariant(
+                    [variant],
+                    item.size,
+                    item.color,
+                  ),
+              ),
+          );
+          if (removesReservedVariant) {
+            return jsonError(
+              "Cannot remove a product variant while an active order has reserved it",
+              409,
+            );
+          }
+        }
+
+        product.variants = formattedVariants;
       }
 
       if (product.variants && product.variants.length > 0) {
@@ -205,6 +262,9 @@
       // Slug update
       if (customSlug && customSlug !== product.slug) {
         const newSlug = slugify(customSlug);
+        if (!newSlug) {
+          return jsonError("Product slug must contain letters or numbers", 400);
+        }
         const slugExists = await findProductByIdentifier({
           slug: newSlug,
           _id: { $ne: product._id },
@@ -270,6 +330,25 @@
 
       if (!product) {
         return jsonError("Product not found", 404);
+      }
+
+      const hasActiveInventoryReservation = await Order.exists({
+        inventoryDeducted: true,
+        orderStatus: {
+          $in: [
+            ORDER_STATUS.PENDING,
+            ORDER_STATUS.CONFIRMED,
+            ORDER_STATUS.PROCESSING,
+            ORDER_STATUS.SHIPPED,
+          ],
+        },
+        "items.product": product._id,
+      });
+      if (hasActiveInventoryReservation) {
+        return jsonError(
+          "Cannot delete a product while an active order has reserved its inventory",
+          409,
+        );
       }
 
       await deleteProductById(product._id);

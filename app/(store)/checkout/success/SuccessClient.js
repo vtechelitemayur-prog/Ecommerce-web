@@ -151,6 +151,47 @@ export default function SuccessClient() {
     };
   }, [authFetch, authLoading, clearCart, orderId]);
 
+  useEffect(() => {
+    if (
+      !orderId ||
+      authLoading ||
+      order?.paymentMethod !== "stripe" ||
+      order.paymentStatus !== "pending"
+    ) {
+      return;
+    }
+
+    let active = true;
+    let timeout;
+    const refreshPaymentStatus = async () => {
+      try {
+        const res = await authFetch(`/api/orders/${orderId}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.order) {
+          throw new Error(data.error || "Could not refresh payment status");
+        }
+        if (active) {
+          setOrder(data.order);
+          setError(null);
+        }
+      } catch (err) {
+        if (active) {
+          console.error("Error refreshing checkout payment status:", err);
+        }
+      } finally {
+        if (active) timeout = setTimeout(refreshPaymentStatus, 4000);
+      }
+    };
+
+    timeout = setTimeout(refreshPaymentStatus, 4000);
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [authFetch, authLoading, orderId, order?.paymentMethod, order?.paymentStatus]);
+
   if (loading) {
     return (
       <LoadingState

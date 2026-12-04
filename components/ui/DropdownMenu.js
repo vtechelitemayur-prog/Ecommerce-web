@@ -228,6 +228,14 @@ export function DropdownMenu({
               );
             }
 
+            if (item.type === "content") {
+              return (
+                <div key={`content-${idx}`} className={item.className}>
+                  {item.content}
+                </div>
+              );
+            }
+
             const itemClasses = cn(
               "w-full flex items-center justify-between gap-2 px-3.5 py-2 text-xs font-medium text-left transition-colors",
               "focus-visible:outline-none focus-visible:bg-[#F7F5EC]",

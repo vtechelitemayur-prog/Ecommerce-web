@@ -1,5 +1,6 @@
 import connectDB from "@/lib/db";
 import Product from "@/models/Product";
+import { LOW_STOCK_THRESHOLD } from "@/utils/product-inventory";
 
 export async function queryProducts(query, sort, skip, limit) {
   await connectDB();
@@ -16,7 +17,10 @@ export async function queryProductCounts() {
     Product.countDocuments({ status: "active" }),
     Product.countDocuments({ status: "draft" }),
     Product.countDocuments({ status: "archived" }),
-    Product.countDocuments({ stock: { $lte: 5 }, status: { $ne: "archived" } }),
+    Product.countDocuments({
+      stock: { $gt: 0, $lte: LOW_STOCK_THRESHOLD },
+      status: { $ne: "archived" },
+    }),
   ]);
 
   return { total, active, draft, archived, lowStock };

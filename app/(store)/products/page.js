@@ -28,20 +28,42 @@ function ProductListingContent() {
 
   // Sync live products from MongoDB API if available
   useEffect(() => {
+    let activeController = null;
     async function loadLiveProducts() {
+      activeController?.abort();
+      activeController = new AbortController();
       try {
-        const res = await fetch("/api/products?limit=100&status=active", { cache: "no-store" });
+        const res = await fetch("/api/products?limit=100&status=active", {
+          cache: "no-store",
+          signal: activeController.signal,
+        });
+        if (!res.ok) {
+          throw new Error(`Product refresh failed with status ${res.status}`);
+        }
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.products)) {
             setProductList(data.products);
           }
         }
-      } catch (e) {
-        // Fallback to initial static array
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("Could not refresh storefront inventory:", error);
+        }
       }
     }
-    loadLiveProducts();
+    void loadLiveProducts();
+    const refreshVisibleProducts = () => {
+      if (document.visibilityState === "visible") {
+        void loadLiveProducts();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshVisibleProducts);
+
+    return () => {
+      document.removeEventListener("visibilitychange", refreshVisibleProducts);
+      activeController?.abort();
+    };
   }, []);
 
   // Sync URL params when navigating from Header/Search/Footer

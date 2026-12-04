@@ -504,7 +504,9 @@ async function HomePageContent() {
 
 export default function HomePage() {
   return (
-    <Suspense fallback={<LoadingState fullScreen message="" />}>
+    <Suspense
+      fallback={<LoadingState message="" className="min-h-[60vh]" />}
+    >
       <HomePageContent />
     </Suspense>
   );

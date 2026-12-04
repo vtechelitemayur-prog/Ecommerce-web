@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -18,6 +18,7 @@ import { Alert, Badge, Button, Card, FormField, Input } from "@/components/ui";
 import { Container, PageHeader } from "@/components/layout";
 import { EmptyState, LoadingState } from "@/components/feedback";
 import { QuantityStepper } from "@/components/forms";
+import { getAvailableProductStock } from "@/utils/product-inventory";
 
 export default function CheckoutClient() {
   const router = useRouter();
@@ -46,6 +47,7 @@ export default function CheckoutClient() {
   const [paymentMethod, setPaymentMethod] = useState("stripe");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const checkoutRequestRef = useRef({ fingerprint: "", id: "" });
 
   // Pre-fill user information if authenticated
   useEffect(() => {
@@ -121,6 +123,16 @@ export default function CheckoutClient() {
         address,
         paymentMethod,
       };
+      const requestFingerprint = JSON.stringify(payload);
+      if (checkoutRequestRef.current.fingerprint !== requestFingerprint) {
+        checkoutRequestRef.current = {
+          fingerprint: requestFingerprint,
+          id:
+            globalThis.crypto?.randomUUID?.() ||
+            `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        };
+      }
+      payload.checkoutRequestId = checkoutRequestRef.current.id;
 
       const res = await authFetch("/api/orders/checkout", {
         method: "POST",
@@ -131,6 +143,9 @@ export default function CheckoutClient() {
       const data = await res.json();
 
       if (!res.ok || !data.success) {
+        if (res.status === 409) {
+          checkoutRequestRef.current = { fingerprint: "", id: "" };
+        }
         throw new Error(data.error || "Failed to create checkout session");
       }
 
@@ -426,6 +441,11 @@ export default function CheckoutClient() {
                         value={item.quantity}
                         onDecrease={() => decreaseQuantity(item.cartKey || item.id)}
                         onIncrease={() => increaseQuantity(item.cartKey || item.id)}
+                        max={getAvailableProductStock(
+                          item,
+                          item.selectedSize,
+                          item.selectedColor,
+                        )}
                         onRemove={() => removeFromCart(item.cartKey || item.id)}
                       />
                     </div>

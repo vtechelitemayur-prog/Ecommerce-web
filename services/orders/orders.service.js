@@ -1,11 +1,43 @@
+import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import connectDB from "@/lib/db";
 import Product, { slugify } from "@/models/Product";
 import Order, { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHOD } from "@/models/Order";
 import { VALID_ORDER_TRANSITIONS } from "@/lib/order-status";
+import { findProductVariant } from "@/utils/product-inventory";
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function orderError(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function getCheckoutRequestHash(orderData) {
+  const request = {
+    user: orderData.user?.toString() || null,
+    items: orderData.items.map((item) => ({
+      product: item.product.toString(),
+      variantId: item.variantId?.toString() || null,
+      size: item.size,
+      color: item.color,
+      price: item.price,
+      quantity: item.quantity,
+      subtotal: item.subtotal,
+    })),
+    shippingAddress: orderData.shippingAddress,
+    paymentMethod: orderData.paymentMethod,
+    subtotal: orderData.subtotal,
+    shippingFee: orderData.shippingFee,
+    tax: orderData.tax,
+    discount: orderData.discount,
+    totalAmount: orderData.totalAmount,
+  };
+
+  return createHash("sha256").update(JSON.stringify(request)).digest("hex");
 }
 
 /**
@@ -50,37 +82,51 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
 
     if (!product) {
       if (!isObjectId && !productSlug) {
-        throw new Error(`Invalid product ID: ${productId}`);
+        throw orderError(`Invalid product ID: ${productId}`);
       }
-      throw new Error("A product in your cart is no longer available. Remove it and try again.");
+      throw orderError(
+        "A product in your cart is no longer available. Remove it and try again.",
+        409,
+      );
     }
 
     if (product.status !== "active") {
-      throw new Error(`Product "${product.name}" is no longer available for purchase`);
+      throw orderError(
+        `Product "${product.name}" is no longer available for purchase`,
+        409,
+      );
     }
 
-    // Check variant stock if specified, else overall stock
+    // Verify the exact selected variant instead of falling back to product stock.
     const selectedSize = rawItem.selectedSize || rawItem.size || "Standard";
     const selectedColor = rawItem.selectedColor || rawItem.color || "Standard";
     let matchedSku = product.SKU || "";
     let availableStock = product.stock;
+    let orderSize = selectedSize;
+    let orderColor = selectedColor;
 
     if (Array.isArray(product.variants) && product.variants.length > 0) {
-      const variant = product.variants.find(
-        (v) =>
-          (v.size || "").toLowerCase() === selectedSize.toLowerCase() &&
-          (v.color || "").toLowerCase() === selectedColor.toLowerCase()
+      const variant = findProductVariant(
+        product.variants,
+        selectedSize,
+        selectedColor,
       );
-
-      if (variant) {
-        availableStock = variant.stock;
-        matchedSku = variant.sku || matchedSku;
+      if (!variant) {
+        throw orderError(
+          `The selected size and color for "${product.name}" are no longer available`,
+          409,
+        );
       }
+      availableStock = variant.stock;
+      matchedSku = variant.sku || matchedSku;
+      orderSize = variant.size;
+      orderColor = variant.color;
     }
 
     if (availableStock < requestedQty) {
-      throw new Error(
-        `Insufficient stock for "${product.name}" (${selectedSize}/${selectedColor}). Requested: ${requestedQty}, Available: ${availableStock}`
+      throw orderError(
+        `Insufficient stock for "${product.name}" (${selectedSize}/${selectedColor}). Requested: ${requestedQty}, Available: ${availableStock}`,
+        409,
       );
     }
 
@@ -91,14 +137,19 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
 
     // Snapshot image: primary image or first image url
     const imageUrl = product.images?.[0]?.url || product.image || "";
+    const selectedVariant =
+      Array.isArray(product.variants) && product.variants.length > 0
+        ? findProductVariant(product.variants, orderSize, orderColor)
+        : null;
 
     preparedItems.push({
       product: product._id,
+      variantId: selectedVariant?._id || null,
       name: product.name,
       image: imageUrl,
       sku: matchedSku,
-      size: selectedSize,
-      color: selectedColor,
+      size: orderSize,
+      color: orderColor,
       price: unitPrice,
       quantity: requestedQty,
       subtotal: itemSubtotal,
@@ -163,19 +214,77 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
  */
 export async function createOrder(orderData) {
   await connectDB();
-  const order = new Order(orderData);
-  await order.save();
-  return order;
+  const hasCheckoutRequestId = Boolean(orderData.checkoutRequestId);
+  const requestFilter = hasCheckoutRequestId
+    ? {
+        user: orderData.user || null,
+        checkoutRequestId: orderData.checkoutRequestId,
+      }
+    : null;
+  const requestHash = hasCheckoutRequestId
+    ? getCheckoutRequestHash(orderData)
+    : null;
+
+  if (requestFilter) {
+    const existingOrder = await Order.findOne(requestFilter).select(
+      "+checkoutRequestHash",
+    );
+    if (existingOrder) {
+      if (existingOrder.checkoutRequestHash !== requestHash) {
+        throw orderError(
+          "This checkout request ID was already used with different order details",
+          409,
+        );
+      }
+      return existingOrder;
+    }
+
+    orderData.checkoutRequestHash = requestHash;
+  }
+
+  const session = await mongoose.startSession();
+  let orderId;
+
+  try {
+    await session.withTransaction(async () => {
+      const [order] = await Order.create([orderData], { session });
+      orderId = order._id;
+      await deductOrderInventoryInSession(orderId, session, {
+        requirePaid: false,
+      });
+    });
+  } catch (error) {
+    if (requestFilter && error.code === 11000) {
+      const existingOrder = await Order.findOne(requestFilter).select(
+        "+checkoutRequestHash",
+      );
+      if (existingOrder) {
+        if (existingOrder.checkoutRequestHash !== requestHash) {
+          throw orderError(
+            "This checkout request ID was already used with different order details",
+            409,
+          );
+        }
+        return existingOrder;
+      }
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+
+  return Order.findById(orderId);
 }
 
-/**
- * Deduct stock safely (idempotent - checks order.inventoryDeducted)
- */
-async function deductOrderInventoryInSession(orderId, session) {
+async function deductOrderInventoryInSession(
+  orderId,
+  session,
+  { requirePaid = true } = {},
+) {
   const order = await Order.findOneAndUpdate(
     {
       _id: orderId,
-      paymentStatus: PAYMENT_STATUS.PAID,
+      ...(requirePaid ? { paymentStatus: PAYMENT_STATUS.PAID } : {}),
       inventoryDeducted: false,
     },
     { $set: { inventoryDeducted: true } },
@@ -186,23 +295,48 @@ async function deductOrderInventoryInSession(orderId, session) {
 
   for (const item of order.items) {
     const product = await Product.findById(item.product).session(session);
-    if (!product) continue;
-
-    if (Array.isArray(product.variants) && product.variants.length > 0) {
-      const variantIdx = product.variants.findIndex(
-        (v) =>
-          (v.size || "").toLowerCase() === (item.size || "").toLowerCase() &&
-          (v.color || "").toLowerCase() === (item.color || "").toLowerCase()
-      );
-
-      if (variantIdx !== -1) {
-        const currentStock = product.variants[variantIdx].stock;
-        product.variants[variantIdx].stock = Math.max(0, currentStock - item.quantity);
-      }
+    if (!product) {
+      throw orderError(`Product "${item.name}" is no longer available`, 409);
     }
 
-    product.stock = Math.max(0, product.stock - item.quantity);
-    await product.save({ session });
+    const update = { $inc: { stock: -item.quantity } };
+    const filter = {
+      _id: item.product,
+      status: "active",
+      stock: { $gte: item.quantity },
+    };
+    const options = { session };
+
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+      const variant =
+        (item.variantId && product.variants.id(item.variantId)) ||
+        findProductVariant(product.variants, item.size, item.color);
+      if (!variant) {
+        throw orderError(
+          `The selected size and color for "${item.name}" are no longer available`,
+          409,
+        );
+      }
+
+      filter.variants = {
+        $elemMatch: {
+          _id: variant._id,
+          stock: { $gte: item.quantity },
+        },
+      };
+      update.$inc["variants.$[variant].stock"] = -item.quantity;
+      options.arrayFilters = [
+        { "variant._id": variant._id, "variant.stock": { $gte: item.quantity } },
+      ];
+    }
+
+    const result = await Product.updateOne(filter, update, options);
+    if (result.modifiedCount !== 1) {
+      throw orderError(
+        `Insufficient stock for "${item.name}" (${item.size}/${item.color}). Please update your bag and try again.`,
+        409,
+      );
+    }
   }
 }
 
@@ -238,21 +372,28 @@ async function restoreOrderInventoryInSession(orderId, session) {
 
   for (const item of order.items) {
     const product = await Product.findById(item.product).session(session);
-    if (!product) continue;
-
-    if (Array.isArray(product.variants) && product.variants.length > 0) {
-      const variantIdx = product.variants.findIndex(
-        (v) =>
-          (v.size || "").toLowerCase() === (item.size || "").toLowerCase() &&
-          (v.color || "").toLowerCase() === (item.color || "").toLowerCase()
+    if (!product) {
+      throw new Error(
+        `Cannot restore stock because product "${item.name}" no longer exists`,
       );
-
-      if (variantIdx !== -1) {
-        product.variants[variantIdx].stock += item.quantity;
-      }
     }
 
-    product.stock += item.quantity;
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+      const variant =
+        (item.variantId && product.variants.id(item.variantId)) ||
+        findProductVariant(product.variants, item.size, item.color);
+      if (!variant) {
+        throw new Error(
+          `Cannot restore stock for "${item.name}" because its ${item.size}/${item.color} variant no longer exists`,
+        );
+      }
+
+      variant.stock += item.quantity;
+      product.stock += item.quantity;
+    } else {
+      product.stock += item.quantity;
+    }
+
     await product.save({ session });
   }
 }
@@ -322,50 +463,65 @@ export async function getOrderByIdOrNumber(idOrNumber) {
  */
 export async function cancelCustomerOrder(orderId, userId, reason = "Cancelled by customer") {
   await connectDB();
+  const session = await mongoose.startSession();
+  let cancelledOrder;
 
-  const order = await Order.findById(orderId);
-  if (!order) {
-    throw new Error("Order not found");
+  try {
+    await session.withTransaction(async () => {
+      const order = await Order.findById(orderId).session(session);
+      if (!order) throw orderError("Order not found", 404);
+
+      if (!order.user || order.user.toString() !== userId.toString()) {
+        throw orderError("You do not have permission to cancel this order", 403);
+      }
+
+      const eligibleStatuses = [ORDER_STATUS.PENDING, ORDER_STATUS.CONFIRMED];
+      if (!eligibleStatuses.includes(order.orderStatus)) {
+        throw orderError(
+          `Order cannot be cancelled in its current status (${order.orderStatus}). Please contact customer support.`,
+          409,
+        );
+      }
+      if (
+        [
+          PAYMENT_STATUS.PAID,
+          PAYMENT_STATUS.PARTIALLY_REFUNDED,
+          PAYMENT_STATUS.REFUNDED,
+        ].includes(order.paymentStatus)
+      ) {
+        throw orderError(
+          "Paid orders cannot be cancelled here. Please contact customer support for a refund.",
+          409,
+        );
+      }
+
+      if (order.inventoryDeducted) {
+        await restoreOrderInventory(order._id, session);
+        order.inventoryDeducted = false;
+      }
+
+      order.orderStatus = ORDER_STATUS.CANCELLED;
+      order.cancellation = {
+        isCancelled: true,
+        cancelledAt: new Date(),
+        reason: reason || "Cancelled by customer",
+        cancelledBy: "customer",
+      };
+      order.statusHistory.push({
+        status: ORDER_STATUS.CANCELLED,
+        note: `Order cancelled by customer: ${reason || "No reason specified"}`,
+        updatedBy: "customer",
+        timestamp: new Date(),
+      });
+
+      await order.save({ session });
+      cancelledOrder = order.toSafeObject();
+    });
+  } finally {
+    await session.endSession();
   }
 
-  // Ownership verification
-  if (order.user.toString() !== userId.toString()) {
-    const err = new Error("You do not have permission to cancel this order");
-    err.status = 403;
-    throw err;
-  }
-
-  // Check eligibility: Only pending or confirmed orders can be cancelled by customer
-  const eligibleStatuses = [ORDER_STATUS.PENDING, ORDER_STATUS.CONFIRMED];
-  if (!eligibleStatuses.includes(order.orderStatus)) {
-    throw new Error(
-      `Order cannot be cancelled in its current status (${order.orderStatus}). Please contact customer support.`
-    );
-  }
-
-  // Restore inventory if it was deducted
-  if (order.inventoryDeducted) {
-    await restoreOrderInventory(order._id);
-    order.inventoryDeducted = false;
-  }
-
-  order.orderStatus = ORDER_STATUS.CANCELLED;
-  order.cancellation = {
-    isCancelled: true,
-    cancelledAt: new Date(),
-    reason: reason || "Cancelled by customer",
-    cancelledBy: "customer",
-  };
-
-  order.statusHistory.push({
-    status: ORDER_STATUS.CANCELLED,
-    note: `Order cancelled by customer: ${reason || "No reason specified"}`,
-    updatedBy: "customer",
-    timestamp: new Date(),
-  });
-
-  await order.save();
-  return order.toSafeObject();
+  return cancelledOrder;
 }
 
 /**
@@ -567,59 +723,64 @@ export async function getAdminOrders({
  */
 export async function updateOrderStatusAdmin(orderId, newStatus, note = "", adminUser) {
   await connectDB();
+  const session = await mongoose.startSession();
+  let updatedOrder;
 
-  const order = await Order.findById(orderId);
-  if (!order) {
-    throw new Error("Order not found");
+  try {
+    await session.withTransaction(async () => {
+      const order = await Order.findById(orderId).session(session);
+      if (!order) throw new Error("Order not found");
+
+      if (!Object.values(ORDER_STATUS).includes(newStatus)) {
+        throw new Error(`Invalid order status: ${newStatus}`);
+      }
+      if (order.orderStatus === newStatus) {
+        throw new Error(`Order is already in "${newStatus}" status.`);
+      }
+
+      const allowedTransitions = VALID_ORDER_TRANSITIONS[order.orderStatus] || [];
+      if (!allowedTransitions.includes(newStatus)) {
+        throw new Error(
+          `Invalid status transition from "${order.orderStatus}" to "${newStatus}".`,
+        );
+      }
+
+      if (newStatus === ORDER_STATUS.CANCELLED) {
+        if (order.inventoryDeducted) {
+          await restoreOrderInventory(order._id, session);
+          order.inventoryDeducted = false;
+        }
+        order.cancellation = {
+          isCancelled: true,
+          cancelledAt: new Date(),
+          reason: note || "Cancelled by administrator",
+          cancelledBy: "admin",
+        };
+      }
+
+      if (
+        [ORDER_STATUS.CONFIRMED, ORDER_STATUS.PROCESSING, ORDER_STATUS.SHIPPED].includes(newStatus) &&
+        !order.inventoryDeducted &&
+        order.paymentStatus === PAYMENT_STATUS.PAID
+      ) {
+        await deductOrderInventory(order._id, session);
+        order.inventoryDeducted = true;
+      }
+
+      order.orderStatus = newStatus;
+      order.statusHistory.push({
+        status: newStatus,
+        note: note || `Order status updated to ${newStatus} by admin`,
+        updatedBy: `admin (${adminUser.name || adminUser.email})`,
+        timestamp: new Date(),
+      });
+
+      await order.save({ session });
+      updatedOrder = order.toSafeObject();
+    });
+  } finally {
+    await session.endSession();
   }
 
-  if (!Object.values(ORDER_STATUS).includes(newStatus)) {
-    throw new Error(`Invalid order status: ${newStatus}`);
-  }
-
-  if (order.orderStatus === newStatus) {
-    throw new Error(`Order is already in "${newStatus}" status.`);
-  }
-
-  const allowedTransitions = VALID_ORDER_TRANSITIONS[order.orderStatus] || [];
-  if (!allowedTransitions.includes(newStatus)) {
-    throw new Error(
-      `Invalid status transition from "${order.orderStatus}" to "${newStatus}".`
-    );
-  }
-
-  // If transitioning to cancelled, restore stock and record cancellation
-  if (newStatus === ORDER_STATUS.CANCELLED) {
-    if (order.inventoryDeducted) {
-      await restoreOrderInventory(order._id);
-      order.inventoryDeducted = false;
-    }
-    order.cancellation = {
-      isCancelled: true,
-      cancelledAt: new Date(),
-      reason: note || "Cancelled by administrator",
-      cancelledBy: "admin",
-    };
-  }
-
-  // If transitioning forward on a paid order and stock wasn't deducted yet, deduct
-  if (
-    [ORDER_STATUS.CONFIRMED, ORDER_STATUS.PROCESSING, ORDER_STATUS.SHIPPED].includes(newStatus) &&
-    !order.inventoryDeducted &&
-    order.paymentStatus === PAYMENT_STATUS.PAID
-  ) {
-    await deductOrderInventory(order._id);
-    order.inventoryDeducted = true;
-  }
-
-  order.orderStatus = newStatus;
-  order.statusHistory.push({
-    status: newStatus,
-    note: note || `Order status updated to ${newStatus} by admin`,
-    updatedBy: `admin (${adminUser.name || adminUser.email})`,
-    timestamp: new Date(),
-  });
-
-  await order.save();
-  return order.toSafeObject();
+  return updatedOrder;
 }

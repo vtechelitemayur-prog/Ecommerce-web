@@ -11,6 +11,7 @@ import {
 import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import { validateNewProductInput } from "@/validators/products";
+import { LOW_STOCK_THRESHOLD } from "@/utils/product-inventory";
 
 /**
  * GET /api/products
@@ -87,9 +88,10 @@ export async function GET(request) {
     if (isFeatured === "true") query.isFeatured = true;
     if (isNewArrival === "true") query.isNewArrival = true;
 
-    // Low stock filter (<= 5 items)
+    // Exclude out-of-stock products from the low-stock category.
     if (lowStock) {
-      query.stock = { $lte: 5 };
+      query.stock = { $gt: 0, $lte: LOW_STOCK_THRESHOLD };
+      query.status = { $ne: "archived" };
     }
 
     // Sort mapping
@@ -293,7 +295,12 @@ export async function POST(request) {
       category: category.trim(),
       brand: brand?.trim() || "Mayur Poshak",
       price: parsedPrice,
-      originalPrice: originalPrice ? Number(originalPrice) : null,
+      originalPrice:
+        originalPrice === undefined ||
+        originalPrice === null ||
+        originalPrice === ""
+          ? null
+          : Number(originalPrice),
       images: formattedImages,
       sizes: Array.isArray(sizes) ? sizes.map((s) => s.trim()).filter(Boolean) : [],
       colors: Array.isArray(colors) ? colors.map((c) => c.trim()).filter(Boolean) : [],

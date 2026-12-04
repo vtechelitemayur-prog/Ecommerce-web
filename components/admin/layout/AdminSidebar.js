@@ -7,7 +7,6 @@ import {
   LayoutDashboard,
   ShoppingBag,
   Package,
-  PlusCircle,
   Leaf,
   X,
   ShieldCheck,
@@ -55,13 +54,6 @@ export default function AdminSidebar({ isOpen, onClose }) {
       icon: Package,
       exact: true,
       permission: "products.view",
-    },
-    {
-      href: "/admin/products/add",
-      label: "Add Product",
-      icon: PlusCircle,
-      exact: false,
-      permission: "products.create",
     },
     {
       href: "/admin/customers",

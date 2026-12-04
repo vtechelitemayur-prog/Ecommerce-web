@@ -21,6 +21,7 @@ import { useCart } from "@/contexts/CartContext";
 import { Badge, Button, FormField, Input } from "@/components/ui";
 import { EmptyState } from "@/components/feedback";
 import { QuantityStepper } from "@/components/forms";
+import { getAvailableProductStock } from "@/utils/product-inventory";
 
 export default function CheckoutDrawer({ isOpen: propIsOpen, onClose: propOnClose }) {
   const router = useRouter();
@@ -312,6 +313,11 @@ export default function CheckoutDrawer({ isOpen: propIsOpen, onClose: propOnClos
                             value={item.quantity}
                             onDecrease={() => decreaseQuantity(itemKey)}
                             onIncrease={() => increaseQuantity(itemKey)}
+                            max={getAvailableProductStock(
+                              item,
+                              item.selectedSize,
+                              item.selectedColor,
+                            )}
                           />
                           <span className="text-xs font-semibold text-[#292D22]">
                             ${(item.price * item.quantity).toFixed(2)}

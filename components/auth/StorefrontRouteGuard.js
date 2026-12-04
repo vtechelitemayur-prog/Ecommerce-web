@@ -6,20 +6,17 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getAdminLandingRoute } from "@/lib/admin-permissions";
 import { LoadingState } from "@/components/feedback";
 
-export default function StorefrontRouteGuard({
-  children,
-  hasServerSession,
-}) {
+export default function StorefrontRouteGuard({ children }) {
   const router = useRouter();
-  const { isAdmin, isLoading, user } = useAuth();
+  const { isAdmin, user } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && isAdmin) {
+    if (isAdmin) {
       router.replace(getAdminLandingRoute(user) || "/admin");
     }
-  }, [isAdmin, isLoading, router, user]);
+  }, [isAdmin, router, user]);
 
-  if (isAdmin || (!hasServerSession && isLoading)) {
+  if (isAdmin) {
     return <LoadingState fullScreen message="" />;
   }
 

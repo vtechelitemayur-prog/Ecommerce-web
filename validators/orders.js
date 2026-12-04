@@ -8,6 +8,13 @@ export function validateCheckoutInput(body) {
 
   const { items, address, paymentMethod = PAYMENT_METHOD.STRIPE } = body;
 
+  if (
+    typeof body.checkoutRequestId !== "string" ||
+    !/^[a-zA-Z0-9._:-]{16,128}$/.test(body.checkoutRequestId.trim())
+  ) {
+    return "A valid checkout request ID is required";
+  }
+
   if (!Array.isArray(items) || items.length === 0) {
     return "Cart items cannot be empty";
   }

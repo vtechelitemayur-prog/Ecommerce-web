@@ -97,14 +97,16 @@ export default function AdminOrderDetailClient({ params }) {
   const requestControllerRef = useRef(null);
   const copyResetTimerRef = useRef(null);
 
-  const fetchOrder = useCallback(async () => {
+  const fetchOrder = useCallback(async ({ silent = false } = {}) => {
     if (!orderId) return;
     requestControllerRef.current?.abort();
     const controller = new AbortController();
     requestControllerRef.current = controller;
     const requestSeq = ++requestSeqRef.current;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await authFetch(`/api/admin/orders/${orderId}`, {
         signal: controller.signal,
@@ -130,6 +132,25 @@ export default function AdminOrderDetailClient({ params }) {
     return () => {
       requestSeqRef.current += 1;
       requestControllerRef.current?.abort();
+    };
+  }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchOrder]);
+
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !isAdmin || !hasPermission("orders.view")) {
+      return;
+    }
+
+    const refreshVisibleOrder = () => {
+      if (document.visibilityState === "visible") {
+        void fetchOrder({ silent: true });
+      }
+    };
+    const interval = setInterval(refreshVisibleOrder, 15000);
+    document.addEventListener("visibilitychange", refreshVisibleOrder);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleOrder);
     };
   }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchOrder]);
 

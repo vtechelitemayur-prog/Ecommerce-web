@@ -30,6 +30,10 @@ const OrderItemSchema = new mongoose.Schema(
       ref: "Product",
       required: true,
     },
+    variantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
     name: {
       type: String,
       required: true,
@@ -154,6 +158,14 @@ const OrderSchema = new mongoose.Schema(
       index: true,
       trim: true,
       uppercase: true,
+    },
+    checkoutRequestId: {
+      type: String,
+      trim: true,
+    },
+    checkoutRequestHash: {
+      type: String,
+      select: false,
     },
     user: {
       type: mongoose.Schema.Types.ObjectId,
@@ -303,6 +315,13 @@ const OrderSchema = new mongoose.Schema(
 OrderSchema.index({ user: 1, createdAt: -1 });
 OrderSchema.index({ orderStatus: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
+OrderSchema.index(
+  { user: 1, checkoutRequestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { checkoutRequestId: { $type: "string" } },
+  },
+);
 
 // Helper to format clean safe object for frontend delivery
 OrderSchema.methods.toSafeObject = function () {
@@ -315,6 +334,7 @@ OrderSchema.methods.toSafeObject = function () {
       _id: item._id?.toString(),
       id: item._id?.toString(),
       product: item.product?._id ? item.product._id.toString() : item.product?.toString(),
+      variantId: item.variantId?.toString() || null,
       name: item.name,
       image: item.image,
       sku: item.sku,

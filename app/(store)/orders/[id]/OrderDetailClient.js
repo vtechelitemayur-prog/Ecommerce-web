@@ -21,6 +21,7 @@ import { useCart } from "@/contexts/CartContext";
 import { getOrderStatusMeta } from "@/lib/order-status";
 import { Alert, Badge, Button, Card, FormField, Modal, Textarea } from "@/components/ui";
 import { Container } from "@/components/layout";
+import { ErrorState, LoadingState } from "@/components/feedback";
 import { FormActions } from "@/components/forms";
 
 const TRACKING_STEPS = [
@@ -136,7 +137,9 @@ export default function OrderDetailClient({ params }) {
     delivered: 4,
   };
   const currentStepIdx = statusOrderMap[order.orderStatus] ?? -1;
-  const canCancel = ["pending", "confirmed"].includes(order.orderStatus);
+  const canCancel =
+    ["pending", "confirmed"].includes(order.orderStatus) &&
+    !["paid", "partially_refunded", "refunded"].includes(order.paymentStatus);
 
   const formattedDate = new Date(order.createdAt).toLocaleDateString("en-US", {
     month: "long",

@@ -17,21 +17,23 @@ async function HomeSessionBoundary({ children }) {
     redirect(getAdminLandingRoute(session.user) || "/admin");
   }
 
-  return (
-    <StorefrontRouteGuard hasServerSession={session.hasRefreshToken}>
-      <Header />
-      <main className="pt-[96px] min-h-screen">{children}</main>
-      <Footer />
-      <CheckoutDrawer />
-      <WishlistModal />
-    </StorefrontRouteGuard>
-  );
+  return <StorefrontRouteGuard>{children}</StorefrontRouteGuard>;
 }
 
 export default function HomeLayout({ children }) {
   return (
-    <Suspense fallback={<LoadingState fullScreen message="" />}>
-      <HomeSessionBoundary>{children}</HomeSessionBoundary>
-    </Suspense>
+    <>
+      <Header />
+      <main className="pt-[96px] min-h-screen">
+        <Suspense
+          fallback={<LoadingState message="" className="min-h-[60vh]" />}
+        >
+          <HomeSessionBoundary>{children}</HomeSessionBoundary>
+        </Suspense>
+      </main>
+      <Footer />
+      <CheckoutDrawer />
+      <WishlistModal />
+    </>
   );
 }

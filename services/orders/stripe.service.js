@@ -212,35 +212,52 @@ async function handleExpiredCheckoutSession(session, reason = "Stripe checkout s
       ? "Stripe checkout session expired before payment completion"
       : reason;
 
-  return Order.findOneAndUpdate(
-    {
-      _id: orderId,
-      paymentStatus: { $in: [PAYMENT_STATUS.PENDING, PAYMENT_STATUS.FAILED] },
-      $or: [{ stripeSessionId: null }, { stripeSessionId: session.id }],
-    },
-    {
-      $set: {
-        paymentStatus: PAYMENT_STATUS.FAILED,
-        orderStatus: ORDER_STATUS.CANCELLED,
-        stripeSessionId: session.id,
-        cancellation: {
-          isCancelled: true,
-          cancelledAt: now,
-          reason: cancellationReason,
-          cancelledBy: "system",
+  const transactionSession = await mongoose.startSession();
+  let expiredOrderId = null;
+
+  try {
+    await transactionSession.withTransaction(async () => {
+      const order = await Order.findOneAndUpdate(
+        {
+          _id: orderId,
+          paymentStatus: { $in: [PAYMENT_STATUS.PENDING, PAYMENT_STATUS.FAILED] },
+          $or: [{ stripeSessionId: null }, { stripeSessionId: session.id }],
         },
-      },
-      $push: {
-        statusHistory: {
-          status: ORDER_STATUS.CANCELLED,
-          note: reason,
-          updatedBy: "stripe_webhook",
-          timestamp: now,
+        {
+          $set: {
+            paymentStatus: PAYMENT_STATUS.FAILED,
+            orderStatus: ORDER_STATUS.CANCELLED,
+            stripeSessionId: session.id,
+            cancellation: {
+              isCancelled: true,
+              cancelledAt: now,
+              reason: cancellationReason,
+              cancelledBy: "system",
+            },
+          },
+          $push: {
+            statusHistory: {
+              status: ORDER_STATUS.CANCELLED,
+              note: reason,
+              updatedBy: "stripe_webhook",
+              timestamp: now,
+            },
+          },
         },
-      },
-    },
-    { new: true }
-  );
+        { new: true, session: transactionSession },
+      );
+
+      if (!order) return;
+      expiredOrderId = order._id;
+      if (order.inventoryDeducted) {
+        await restoreOrderInventory(order._id, transactionSession);
+      }
+    });
+  } finally {
+    await transactionSession.endSession();
+  }
+
+  return expiredOrderId ? Order.findById(expiredOrderId) : null;
 }
 
 /**
@@ -249,6 +266,24 @@ async function handleExpiredCheckoutSession(session, reason = "Stripe checkout s
  */
 export async function createStripeCheckoutSession({ order, origin }) {
   await connectDB();
+
+  if (order.stripeSessionId) {
+    const existingSession = await stripe.checkout.sessions.retrieve(
+      order.stripeSessionId,
+    );
+    if (existingSession.status === "open" && existingSession.url) {
+      return {
+        sessionId: existingSession.id,
+        sessionUrl: existingSession.url,
+      };
+    }
+
+    const error = new Error(
+      "This checkout attempt already has a closed Stripe session. Start a new checkout attempt.",
+    );
+    error.status = 409;
+    throw error;
+  }
 
   const baseUrl = origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
@@ -312,6 +347,8 @@ export async function createStripeCheckoutSession({ order, origin }) {
       currency: order.currency || "usd",
       duration: "once",
       name: `Order Discount (${order.orderNumber})`,
+    }, {
+      idempotencyKey: `checkout-discount-${order._id}`,
     });
     discounts = [{ coupon: coupon.id }];
   }
@@ -336,6 +373,8 @@ export async function createStripeCheckoutSession({ order, origin }) {
     },
     success_url: `${baseUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}&order_id=${order._id}`,
     cancel_url: `${baseUrl}/checkout/cancel?order_id=${order._id}`,
+  }, {
+    idempotencyKey: `checkout-session-${order._id}`,
   });
 
   // Link session ID to the order
@@ -518,17 +557,13 @@ export async function handleStripeWebhookEvent(event) {
                   cancelledBy: "system",
                 };
               }
-              if (order.inventoryDeducted) {
-                await restoreOrderInventory(order._id);
-                order.inventoryDeducted = false;
-              }
             }
 
             order.statusHistory.push({
               status: order.orderStatus,
               note: `Stripe refund registered: $${refundedAmount.toFixed(2)} (${
                 isFullRefund ? "Full" : "Partial"
-              })`,
+              })${isFullRefund ? " — inventory was not restocked automatically" : ""}`,
               updatedBy: "stripe_webhook",
               timestamp: new Date(),
             });
@@ -666,17 +701,15 @@ export async function processStripeRefund({ orderId, amount, reason, adminUser }
           cancelledBy: "admin",
         };
       }
-      if (order.inventoryDeducted) {
-        await restoreOrderInventory(order._id);
-        order.inventoryDeducted = false;
-      }
     }
 
     order.statusHistory.push({
       status: order.orderStatus,
       note: `Refund of $${refundAmount.toFixed(2)} (${isFullRefund ? "Full" : "Partial"}) processed by ${
         adminUser.name || adminUser.email
-      }. Reason: ${reason?.trim() || "N/A"}`,
+      }. Reason: ${reason?.trim() || "N/A"}${
+        isFullRefund ? " Inventory was not restocked automatically." : ""
+      }`,
       updatedBy: `admin (${adminUser.email})`,
       timestamp: new Date(),
     });

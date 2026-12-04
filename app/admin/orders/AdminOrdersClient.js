@@ -209,7 +209,9 @@ export default function AdminOrdersClient() {
       if (controller.signal.aborted || seq !== requestSeqRef.current) return;
       console.error("Error fetching admin orders:", err);
       setFetchError(err.message || "Could not load orders");
-      showToast(err.message || "Could not load orders", "error", "Error");
+      if (!silent) {
+        showToast(err.message || "Could not load orders", "error", "Error");
+      }
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
@@ -307,6 +309,25 @@ export default function AdminOrdersClient() {
     return () => {
       requestSeqRef.current += 1;
       requestControllerRef.current?.abort();
+    };
+  }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchOrders]);
+
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !isAdmin || !hasPermission("orders.view")) {
+      return;
+    }
+
+    const refreshVisibleOrders = () => {
+      if (document.visibilityState === "visible") {
+        void fetchOrders({ silent: true, includeStats: false });
+      }
+    };
+    const interval = setInterval(refreshVisibleOrders, 15000);
+    document.addEventListener("visibilitychange", refreshVisibleOrders);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleOrders);
     };
   }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchOrders]);
 

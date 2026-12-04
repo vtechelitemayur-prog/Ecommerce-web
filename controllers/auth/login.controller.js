@@ -18,7 +18,7 @@ export async function POST(request) {
 
     const validationError = validateLoginInput(body);
     if (validationError) return jsonError(validationError, 400);
-    const { email, password, portal } = body;
+    const { email, password, portal = "customer" } = body;
 
     const normalizedEmail = email.trim().toLowerCase();
 

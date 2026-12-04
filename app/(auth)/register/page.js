@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { getSafeRedirectPath } from "@/utils/safe-redirect";
 import { Alert, Button, Card, FormField, Input } from "@/components/ui";
 import { PasswordInput } from "@/components/forms";
 
@@ -21,6 +22,14 @@ export default function RegisterPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [redirectPath, setRedirectPath] = useState("/");
+
+  useEffect(() => {
+    const requestedPath = new URLSearchParams(window.location.search).get(
+      "redirect",
+    );
+    setRedirectPath(getSafeRedirectPath(requestedPath));
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -78,7 +87,14 @@ export default function RegisterPage() {
               Welcome, <strong className="text-[#292D22]">{fullName}</strong>. Your Mayur Poshak customer profile is ready.
             </p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Button href="/login" size="lg">
+              <Button
+                href={
+                  redirectPath === "/"
+                    ? "/login"
+                    : `/login?redirect=${encodeURIComponent(redirectPath)}`
+                }
+                size="lg"
+              >
                 Sign In Now
               </Button>
               <Button href="/products" variant="outline" size="lg">

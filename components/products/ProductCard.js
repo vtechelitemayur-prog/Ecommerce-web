@@ -6,6 +6,10 @@ import Link from "next/link";
 import { Star, Heart, ShoppingBag, Check } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { Badge, Button } from "@/components/ui";
+import {
+  getAvailableProductStock,
+  getFirstAvailableProductVariant,
+} from "@/utils/product-inventory";
 
 export default function ProductCard({ product }) {
   const { addToCart, toggleWishlist, isWishlisted } = useCart();
@@ -13,7 +17,11 @@ export default function ProductCard({ product }) {
   const wishlisted = isWishlisted(product.id || product._id);
   const productUrl = `/products/${product.slug || product.id || product._id}`;
   const productImage = product.image || product.images?.[0] || "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=800&q=80";
-  const isOutOfStock = product.stock !== undefined && product.stock <= 0;
+  const availableVariant = getFirstAvailableProductVariant(product);
+  const selectedSize = availableVariant?.size || product.sizes?.[0] || "One Size";
+  const selectedColor = availableVariant?.color || product.colors?.[0] || null;
+  const isOutOfStock =
+    getAvailableProductStock(product, selectedSize, selectedColor) <= 0;
 
   const handleAddToCart = (e) => {
     e.preventDefault();
@@ -22,8 +30,8 @@ export default function ProductCard({ product }) {
     addToCart(
       { ...product, id: product._id || product.id, image: productImage },
       1,
-      product.sizes?.[0] || "One Size",
-      product.colors?.[0] || null
+      selectedSize,
+      selectedColor
     );
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
@@ -132,6 +140,11 @@ export default function ProductCard({ product }) {
           <h3 className="text-[#292D22] font-medium text-xs sm:text-[13px] md:text-sm mb-1.5 line-clamp-1 sm:line-clamp-2 leading-snug group-hover:text-[#606B45] transition-colors">
             {product.name}
           </h3>
+          {isOutOfStock && (
+            <p className="mb-1.5 text-[10px] font-medium text-red-700">
+              Out of Stock
+            </p>
+          )}
 
           {/* Rating */}
           <div className="flex items-center gap-1 mb-2">

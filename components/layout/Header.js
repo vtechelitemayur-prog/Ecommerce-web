@@ -42,6 +42,7 @@ export default function Header() {
   useEffect(() => {
     setIsMobileMenuOpen(false);
     setIsUserMenuOpen(false);
+    setIsSearchOpen(false);
   }, [pathname]);
 
   // Lock body scroll when mobile side drawer is open & close on Escape
@@ -127,6 +128,7 @@ export default function Header() {
                   <Link
                     key={link.label}
                     href={link.href}
+                    onClick={() => setIsSearchOpen(false)}
                     className={`px-4 py-1.5 rounded-full text-xs font-medium tracking-wide transition-all ${
                       isActive
                         ? "bg-[#606B45] text-white shadow-xs"
@@ -372,7 +374,10 @@ export default function Header() {
                   <Link
                     key={link.label}
                     href={link.href}
-                    onClick={() => setIsMobileMenuOpen(false)}
+                    onClick={() => {
+                      setIsMobileMenuOpen(false);
+                      setIsSearchOpen(false);
+                    }}
                     className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
                       isActive
                         ? "bg-[#606B45] text-white shadow-xs"
