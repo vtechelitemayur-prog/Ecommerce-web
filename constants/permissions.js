@@ -56,6 +56,25 @@ export const PERMISSION_GROUPS = Object.freeze([
     label: "Dashboard",
     permissions: [{ key: "dashboard.view", label: "View dashboard" }],
   },
+  {
+    key: "coupons",
+    label: "Coupon Management",
+    permissions: [
+      { key: "coupons.view", label: "View coupons and redemptions" },
+      { key: "coupons.create", label: "Create coupons" },
+      { key: "coupons.edit", label: "Edit coupons" },
+      { key: "coupons.delete", label: "Delete or archive coupons" },
+    ],
+  },
+  {
+    key: "reviews",
+    label: "Review Management",
+    permissions: [
+      { key: "reviews.view", label: "View reviews and analytics" },
+      { key: "reviews.moderate", label: "Approve, reject, and restore reviews" },
+      { key: "reviews.delete", label: "Delete reviews" },
+    ],
+  },
 ]);
 
 export const ALL_PERMISSIONS = Object.freeze(
@@ -90,5 +109,11 @@ export const BUILT_IN_ROLES = Object.freeze([
     name: "Support Staff",
     description: "Reviews orders and customer records to resolve support requests.",
     permissions: ["orders.view", "customers.view"],
+  },
+  {
+    systemKey: "coupon_manager",
+    name: "Coupon Manager",
+    description: "Creates and manages discount coupons and views redemption analytics.",
+    permissions: ["coupons.view", "coupons.create", "coupons.edit", "coupons.delete"],
   },
 ]);

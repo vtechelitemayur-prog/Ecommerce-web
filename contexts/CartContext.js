@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 
 const CartContext = createContext(null);
 
@@ -11,6 +11,11 @@ export function CartProvider({ children }) {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, description, discountType, discountValue }
+  const [couponResult, setCouponResult] = useState(null);   // { discountAmount, shippingDiscount, eligibleSubtotal }
+  const [couponError, setCouponError] = useState("");
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+  const prevCartSignatureRef = useRef("");
 
   const openCheckout = useCallback(() => {
     setIsWishlistOpen(false);
@@ -28,7 +33,7 @@ export function CartProvider({ children }) {
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  }, []); 
 
   const showToast = useCallback(
     (message, variant = "success", title = null) => {
@@ -150,7 +155,121 @@ export function CartProvider({ children }) {
     setCartItems((currentItems) =>
       currentItems.length === 0 ? currentItems : [],
     );
+    setAppliedCoupon(null);
+    setCouponResult(null);
+    setCouponError("");
   }, []);
+
+  const removeCoupon = useCallback(() => {
+    setAppliedCoupon(null);
+    setCouponResult(null);
+    setCouponError("");
+    showToast("Coupon removed", "info");
+  }, [showToast]);
+
+  const applyCoupon = useCallback(
+    async (code, shippingFee = 0) => {
+      const trimmed = (code || "").trim().toUpperCase();
+      if (!trimmed) {
+        setCouponError("Please enter a coupon code");
+        return;
+      }
+      if (isApplyingCoupon) return;
+      setIsApplyingCoupon(true);
+      setCouponError("");
+
+      try {
+        const res = await fetch("/api/coupons/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            code: trimmed,
+            shippingFee,
+            items: cartItems.map((item) => ({
+              productId: item._id || item.id,
+              quantity: item.quantity,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          setCouponError(data.error || "Invalid coupon code");
+          setAppliedCoupon(null);
+          setCouponResult(null);
+          return;
+        }
+        setAppliedCoupon(data.coupon);
+        setCouponResult({
+          discountAmount: data.discountAmount,
+          shippingDiscount: data.shippingDiscount,
+          eligibleSubtotal: data.eligibleSubtotal,
+        });
+        setCouponError("");
+        showToast(`Coupon "${data.coupon.code}" applied!`, "success", "Coupon Applied");
+      } catch {
+        setCouponError("Failed to validate coupon. Please try again.");
+      } finally {
+        setIsApplyingCoupon(false);
+      }
+    },
+    [cartItems, isApplyingCoupon, showToast]
+  );
+
+  const refreshCoupon = useCallback(
+    async (shippingFee = 0) => {
+      if (!appliedCoupon) return;
+      try {
+        const res = await fetch("/api/coupons/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            code: appliedCoupon.code,
+            shippingFee,
+            items: cartItems.map((item) => ({
+              productId: item._id || item.id,
+              quantity: item.quantity,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          setCouponError(data.error || "Coupon is no longer valid");
+          setAppliedCoupon(null);
+          setCouponResult(null);
+          showToast(data.error || "Coupon is no longer valid", "error", "Coupon Removed");
+          return;
+        }
+        setCouponResult({
+          discountAmount: data.discountAmount,
+          shippingDiscount: data.shippingDiscount,
+          eligibleSubtotal: data.eligibleSubtotal,
+        });
+        setCouponError("");
+      } catch {
+        // silent — don't disrupt UX on network errors during refresh
+      }
+    },
+    [appliedCoupon, cartItems, showToast]
+  );
+
+  // Auto-revalidate coupon when cart items change (quantity or items added/removed)
+  useEffect(() => {
+    if (!isLoaded || !appliedCoupon) return;
+    const signature = cartItems
+      .map((i) => `${i._id || i.id}:${i.quantity}`)
+      .sort()
+      .join(",");
+    if (prevCartSignatureRef.current === "") {
+      prevCartSignatureRef.current = signature;
+      return;
+    }
+    if (prevCartSignatureRef.current !== signature) {
+      prevCartSignatureRef.current = signature;
+      refreshCoupon();
+    }
+  }, [cartItems, appliedCoupon, isLoaded, refreshCoupon]);
 
   const toggleWishlist = (productOrId) => {
     const id = typeof productOrId === "object" ? productOrId.id : productOrId;
@@ -177,6 +296,8 @@ export function CartProvider({ children }) {
     (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
     0
   );
+  const couponDiscount = couponResult?.discountAmount || 0;
+  const couponShippingDiscount = couponResult?.shippingDiscount || 0;
   const wishlistCount = isLoaded ? wishlistIds.length : 0;
 
   return (
@@ -191,6 +312,15 @@ export function CartProvider({ children }) {
         clearCart,
         cartCount,
         cartTotal,
+        couponDiscount,
+        couponShippingDiscount,
+        appliedCoupon,
+        couponResult,
+        couponError,
+        isApplyingCoupon,
+        applyCoupon,
+        removeCoupon,
+        refreshCoupon,
         isLoaded,
         isCheckoutOpen,
         openCheckout,

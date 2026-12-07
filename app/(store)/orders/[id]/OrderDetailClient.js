@@ -372,7 +372,19 @@ export default function OrderDetailClient({ params }) {
                 <span>Items Subtotal</span>
                 <span className="font-medium text-[#292D22]">${order.subtotal?.toFixed(2)}</span>
               </div>
-              {order.discount > 0 && (
+              {order.coupon?.discountAmount > 0 && (
+                <div className="flex justify-between text-[#606B45] font-medium">
+                  <span>Coupon ({order.coupon.code})</span>
+                  <span>-${order.coupon.discountAmount?.toFixed(2)}</span>
+                </div>
+              )}
+              {order.coupon?.shippingDiscount > 0 && (
+                <div className="flex justify-between text-[#606B45] font-medium">
+                  <span>Shipping Discount</span>
+                  <span>-${order.coupon.shippingDiscount?.toFixed(2)}</span>
+                </div>
+              )}
+              {!order.coupon && order.discount > 0 && (
                 <div className="flex justify-between text-emerald-700">
                   <span>Special Discount</span>
                   <span>-${order.discount?.toFixed(2)}</span>

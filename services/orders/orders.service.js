@@ -5,6 +5,7 @@ import Product, { slugify } from "@/models/Product";
 import Order, { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHOD } from "@/models/Order";
 import { VALID_ORDER_TRANSITIONS } from "@/lib/order-status";
 import { findProductVariant } from "@/utils/product-inventory";
+import { validateCoupon } from "@/services/coupons/coupon.service";
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -57,7 +58,7 @@ export function generateOrderNumber() {
  * Server-side Price & Inventory Verification
  * NEVER trusts frontend prices, discounts, or stock counts.
  */
-export async function verifyAndCalculateOrderData({ userId, items, address, paymentMethod }) {
+export async function verifyAndCalculateOrderData({ userId, items, address, paymentMethod, couponCode }) {
   await connectDB();
 
   const preparedItems = [];
@@ -153,16 +154,60 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
       price: unitPrice,
       quantity: requestedQty,
       subtotal: itemSubtotal,
+      _category: product.category || "",
     });
   }
 
   calculatedSubtotal = parseFloat(calculatedSubtotal.toFixed(2));
 
-  // Server-side business calculation: Free shipping >= $150, discount for orders > $200, 8% tax
+  // Server-side business calculation: Free shipping >= $150, 8% tax
   const shippingFee = calculatedSubtotal >= 150 || calculatedSubtotal === 0 ? 0 : 12.99;
-  const discount = calculatedSubtotal > 200 ? 25.0 : 0;
+
+  // Coupon discount (overrides legacy flat discount)
+  let discount = 0;
+  let shippingDiscount = 0;
+  let couponSnapshot = null;
+
+  if (couponCode && couponCode.trim()) {
+    const guestIdentifier = address?.email ? address.email.trim().toLowerCase() : null;
+    const couponItems = preparedItems.map((item) => ({
+      product: item.product.toString(),
+      price: item.price,
+      quantity: item.quantity,
+      subtotal: item.subtotal,
+      category: item._category || "",
+    }));
+
+    const couponResult = await validateCoupon({
+      code: couponCode,
+      items: couponItems,
+      shippingFee,
+      customerId: userId || null,
+      guestIdentifier: userId ? null : guestIdentifier,
+    });
+
+    discount = couponResult.discountAmount;
+    shippingDiscount = couponResult.shippingDiscount;
+    couponSnapshot = {
+      couponId: couponResult.coupon._id,
+      code: couponResult.coupon.code,
+      discountType: couponResult.coupon.discountType,
+      discountValue: couponResult.coupon.discountValue,
+      discountAmount: couponResult.discountAmount,
+      eligibleSubtotal: couponResult.eligibleSubtotal,
+      shippingDiscount: couponResult.shippingDiscount,
+    };
+  } else {
+    // Legacy flat discount for orders > $200 (only when no coupon applied)
+    discount = calculatedSubtotal > 200 ? 25.0 : 0;
+  }
+
+  const effectiveShipping = Math.max(0, shippingFee - shippingDiscount);
   const tax = parseFloat((calculatedSubtotal * 0.08).toFixed(2));
-  const totalAmount = Math.max(0, parseFloat((calculatedSubtotal + shippingFee + tax - discount).toFixed(2)));
+  const totalAmount = Math.max(
+    0,
+    parseFloat((calculatedSubtotal + effectiveShipping + tax - discount).toFixed(2))
+  );
 
   // Generate unique order number with fallback collision check
   let orderNumber = generateOrderNumber();
@@ -179,9 +224,10 @@ export async function verifyAndCalculateOrderData({ userId, items, address, paym
     user: userId,
     items: preparedItems,
     subtotal: calculatedSubtotal,
-    shippingFee,
+    shippingFee: effectiveShipping,
     tax,
     discount,
+    ...(couponSnapshot ? { coupon: couponSnapshot } : {}),
     totalAmount,
     currency: "usd",
     shippingAddress: {

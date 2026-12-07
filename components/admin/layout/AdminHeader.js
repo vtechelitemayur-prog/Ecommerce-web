@@ -27,6 +27,8 @@ export default function AdminHeader({ onMenuClick }) {
     if (pathname.startsWith("/admin/products/add")) return "Add New Product";
     if (pathname.startsWith("/admin/products/edit/")) return "Edit Product";
     if (pathname.startsWith("/admin/products")) return "Product Catalog & Inventory";
+    if (pathname.startsWith("/admin/reviews/analytics")) return "Review Analytics";
+    if (pathname.startsWith("/admin/reviews")) return "Reviews Management";
     return "Administration";
   };
 
@@ -39,6 +41,9 @@ export default function AdminHeader({ onMenuClick }) {
       pathname.startsWith("/admin/products/edit/")
     ) {
       return { href: "/admin/products", label: "Products" };
+    }
+    if (pathname.startsWith("/admin/reviews/analytics")) {
+      return { href: "/admin/reviews", label: "Reviews" };
     }
     return null;
   };

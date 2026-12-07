@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Tag,
 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,6 +20,7 @@ import { Container, PageHeader } from "@/components/layout";
 import { EmptyState, LoadingState } from "@/components/feedback";
 import { QuantityStepper } from "@/components/forms";
 import { getAvailableProductStock } from "@/utils/product-inventory";
+import CouponSection from "@/components/cart/CouponSection";
 
 export default function CheckoutClient() {
   const router = useRouter();
@@ -32,6 +34,9 @@ export default function CheckoutClient() {
     removeFromCart,
     isLoaded,
     showToast,
+    appliedCoupon,
+    couponDiscount,
+    couponShippingDiscount,
   } = useCart();
 
   const [address, setAddress] = useState({
@@ -61,9 +66,14 @@ export default function CheckoutClient() {
   }, [user]);
 
   const shipping = cartTotal >= 150 || cartTotal === 0 ? 0 : 12.99;
-  const discount = cartTotal > 200 ? 25.0 : 0;
-  const tax = cartTotal * 0.08;
-  const finalTotal = Math.max(0, cartTotal + shipping + tax - discount);
+  // Legacy VIP discount only applies when no coupon is used (backend mirrors this rule)
+  const legacyDiscount = !appliedCoupon && cartTotal > 200 ? 25.0 : 0;
+  const effectiveShipping = Math.max(0, shipping - couponShippingDiscount);
+  const tax = (cartTotal - couponDiscount - legacyDiscount) * 0.08;
+  const finalTotal = Math.max(
+    0,
+    cartTotal + effectiveShipping + tax - couponDiscount - legacyDiscount
+  );
 
   const handleInputChange = (field, value) => {
     setAddress((prev) => ({ ...prev, [field]: value }));
@@ -122,6 +132,7 @@ export default function CheckoutClient() {
         })),
         address,
         paymentMethod,
+        couponCode: appliedCoupon?.code || undefined,
       };
       const requestFingerprint = JSON.stringify(payload);
       if (checkoutRequestRef.current.fingerprint !== requestFingerprint) {
@@ -403,6 +414,17 @@ export default function CheckoutClient() {
                 </Alert>
               )}
             </Card>
+
+            {/* Step 3: Coupon */}
+            <Card padding="md">
+              <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-[#F7F5EC]">
+                <span className="w-7 h-7 rounded-full bg-[#606B45] text-white text-xs font-semibold flex items-center justify-center">
+                  3
+                </span>
+                <h2 className="text-lg font-semibold text-[#292D22]">Coupon &amp; Offers</h2>
+              </div>
+              <CouponSection shippingFee={shipping} compact />
+            </Card>
           </div>
 
           {/* Right: Order Summary */}
@@ -467,12 +489,12 @@ export default function CheckoutClient() {
                   <span>Shipping</span>
                   <span
                     className={
-                      shipping === 0
+                      effectiveShipping === 0
                         ? "text-[#606B45] font-medium"
                         : "text-[#292D22] font-medium"
                     }
                   >
-                    {shipping === 0 ? "FREE" : `$${shipping.toFixed(2)}`}
+                    {effectiveShipping === 0 ? "FREE" : `$${effectiveShipping.toFixed(2)}`}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#77796D]">
@@ -481,12 +503,26 @@ export default function CheckoutClient() {
                     ${tax.toFixed(2)}
                   </span>
                 </div>
-                {discount > 0 && (
+                {legacyDiscount > 0 && (
                   <div className="flex justify-between text-[#606B45] font-medium">
                     <span className="flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5" /> VIP Order Discount
                     </span>
-                    <span>-${discount.toFixed(2)}</span>
+                    <span>-${legacyDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {couponDiscount > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span className="flex items-center gap-1">
+                      <Tag className="w-3.5 h-3.5" /> Coupon ({appliedCoupon?.code})
+                    </span>
+                    <span>-${couponDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {couponShippingDiscount > 0 && shipping > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span>Shipping Discount</span>
+                    <span>-${couponShippingDiscount.toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-baseline pt-3 border-t border-[#EAE6D8]">

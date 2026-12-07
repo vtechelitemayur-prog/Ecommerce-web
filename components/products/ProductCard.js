@@ -3,16 +3,18 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Star, Heart, ShoppingBag, Check } from "lucide-react";
+import { Star, Heart, ShoppingBag, Check, Tag } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { Badge, Button } from "@/components/ui";
 import {
   getAvailableProductStock,
   getFirstAvailableProductVariant,
 } from "@/utils/product-inventory";
+import { usePublicCoupons, getCouponsForProduct, discountLabel } from "@/hooks/usePublicCoupons";
 
 export default function ProductCard({ product }) {
   const { addToCart, toggleWishlist, isWishlisted } = useCart();
+  const { coupons } = usePublicCoupons();
   const [added, setAdded] = useState(false);
   const wishlisted = isWishlisted(product.id || product._id);
   const productUrl = `/products/${product.slug || product.id || product._id}`;
@@ -48,6 +50,13 @@ export default function ProductCard({ product }) {
         ((product.originalPrice - product.price) / product.originalPrice) * 100
       )
     : null;
+
+  const productId = product._id || product.id;
+  const reviewCount = Number(product.numReviews ?? product.reviews) || 0;
+  const ratingValue = Number(product.rating) || 0;
+  const hasRatings = reviewCount > 0 || ratingValue > 0;
+  const eligibleCoupons = getCouponsForProduct(coupons, productId, product.category);
+  const topCoupon = eligibleCoupons[0] ?? null;
 
   return (
     <div className="group mp-card overflow-hidden flex flex-col h-full rounded-2xl border border-[#EAE6D8] bg-white transition-all duration-300 hover:shadow-md">
@@ -153,7 +162,7 @@ export default function ProductCard({ product }) {
                 <Star
                   key={i}
                   className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${
-                    i < Math.floor(product.rating || 5)
+                    hasRatings && i < Math.round(ratingValue)
                       ? "fill-[#606B45] text-[#606B45]"
                       : "text-[#EAE6D8] fill-[#EAE6D8]"
                   }`}
@@ -161,10 +170,25 @@ export default function ProductCard({ product }) {
               ))}
             </div>
             <span className="text-[10px] sm:text-[11px] text-[#77796D]">
-              ({product.reviews || 0})
+              {reviewCount > 0
+                ? `${ratingValue.toFixed(1)} (${reviewCount})`
+                : hasRatings
+                  ? `${ratingValue.toFixed(1)}`
+                  : "(0)"}
             </span>
           </div>
         </Link>
+
+        {/* Coupon offer badge */}
+        {topCoupon && (
+          <div className="flex items-center gap-1 mb-1.5 px-0.5">
+            <Tag className="w-2.5 h-2.5 text-[#606B45] shrink-0" />
+            <span className="text-[10px] font-semibold text-[#606B45] truncate">
+              {discountLabel(topCoupon)}{" "}
+              <span className="font-mono tracking-wide">{topCoupon.code}</span>
+            </span>
+          </div>
+        )}
 
         {/* Price & Add to Bag Action */}
         <div className="flex items-center justify-between gap-1.5 pt-2 mt-auto border-t border-[#F7F5EC]">

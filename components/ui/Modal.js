@@ -33,6 +33,8 @@ export function Modal({
 }) {
   const dialogRef = useRef(null);
   const previousActiveRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -41,7 +43,7 @@ export function Modal({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    requestAnimationFrame(() => {
+    const frameId = requestAnimationFrame(() => {
       if (
         dialogRef.current &&
         !dialogRef.current.contains(document.activeElement)
@@ -51,19 +53,20 @@ export function Modal({
     });
 
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && onClose) {
-        onClose();
+      if (e.key === "Escape" && onCloseRef.current) {
+        onCloseRef.current();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      cancelAnimationFrame(frameId);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
       previousActiveRef.current?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

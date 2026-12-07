@@ -14,6 +14,7 @@ import {
   LogOut,
   ArrowRight,
   Sparkles,
+  MessageSquare,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -123,7 +124,7 @@ export default function ProfilePage() {
         </Card>
 
         {/* Quick Shopping Actions */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card radius="xl" padding="md" className="shadow-sm flex flex-col justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-xl bg-[#F7F5EC] border border-[#EAE6D8] flex items-center justify-center text-[#606B45]">
@@ -145,6 +146,31 @@ export default function ProfilePage() {
               rightIcon={<ArrowRight className="w-3 h-3" />}
             >
               View Orders
+            </Button>
+          </Card>
+
+          <Card radius="xl" padding="md" className="shadow-sm flex flex-col justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-[#F7F5EC] border border-[#EAE6D8] flex items-center justify-center text-[#606B45]">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[#292D22]">
+                  My Reviews
+                </h3>
+                <p className="text-xs text-[#77796D]">
+                  Manage submitted product reviews
+                </p>
+              </div>
+            </div>
+            <Button
+              href="/reviews"
+              variant="outline"
+              size="sm"
+              fullWidth
+              rightIcon={<ArrowRight className="w-3 h-3" />}
+            >
+              View Reviews
             </Button>
           </Card>
 

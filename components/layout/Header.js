@@ -14,6 +14,7 @@ import {
   LogOut,
   ShieldCheck,
   Package,
+  MessageSquare,
 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -212,6 +213,14 @@ export default function Header() {
                       >
                         <Package className="w-3.5 h-3.5 text-[#606B45]" />
                         My Orders
+                      </Link>
+                      <Link
+                        href="/reviews"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className="flex items-center gap-2 px-3.5 py-2 text-[#292D22] hover:bg-[#F7F5EC] transition-colors"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-[#606B45]" />
+                        My Reviews
                       </Link>
                       {isAdmin && (
                         <>
@@ -494,6 +503,14 @@ export default function Header() {
                   >
                     <Package className="w-3.5 h-3.5 text-[#606B45]" />
                     Orders
+                  </Link>
+                  <Link
+                    href="/reviews"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="flex-1 flex items-center justify-center gap-1.5 text-xs font-medium text-[#292D22] bg-white border border-[#EAE6D8] py-2.5 rounded-xl transition-colors"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-[#606B45]" />
+                    Reviews
                   </Link>
                   <Link
                     href="/profile"

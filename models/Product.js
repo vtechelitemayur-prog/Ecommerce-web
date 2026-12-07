@@ -151,9 +151,14 @@ const ProductSchema = new mongoose.Schema(
     },
     rating: {
       type: Number,
-      default: 5.0,
+      default: 0,
       min: 0,
       max: 5,
+    },
+    numReviews: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     reviews: {
       type: Number,
@@ -212,6 +217,16 @@ ProductSchema.pre("save", function () {
   if (!this.slug && this.name) {
     this.slug = slugify(this.name);
   }
+
+  if (this.isModified("numReviews")) {
+    const syncedCount = Math.max(0, Number(this.numReviews) || 0);
+    this.numReviews = syncedCount;
+    this.reviews = syncedCount;
+  } else if (this.isModified("reviews") || this.isNew) {
+    const syncedCount = Math.max(0, Number(this.numReviews ?? this.reviews) || 0);
+    this.numReviews = syncedCount;
+    this.reviews = syncedCount;
+  }
 });
 
 // Safe representation for frontend
@@ -252,8 +267,9 @@ ProductSchema.methods.toSafeObject = function () {
     status: this.status,
     isFeatured: this.isFeatured,
     isNewArrival: this.isNewArrival,
-    rating: this.rating,
-    reviews: this.reviews,
+    rating: Number(this.rating) || 0,
+    numReviews: Number(this.numReviews ?? this.reviews) || 0,
+    reviews: Number(this.numReviews ?? this.reviews) || 0,
     tags: this.tags || [],
     createdAt:
       this.createdAt instanceof Date

@@ -15,6 +15,12 @@ export function validateCheckoutInput(body) {
     return "A valid checkout request ID is required";
   }
 
+  if (body.couponCode !== undefined && body.couponCode !== null && body.couponCode !== "") {
+    if (typeof body.couponCode !== "string" || body.couponCode.trim().length > 64) {
+      return "Invalid coupon code format";
+    }
+  }
+
   if (!Array.isArray(items) || items.length === 0) {
     return "Cart items cannot be empty";
   }

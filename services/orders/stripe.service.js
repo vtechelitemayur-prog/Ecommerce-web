@@ -5,6 +5,7 @@ import connectDB from "@/lib/db";
 import Order, { ORDER_STATUS, PAYMENT_STATUS } from "@/models/Order";
 import WebhookEvent from "@/models/WebhookEvent";
 import { deductOrderInventory, restoreOrderInventory } from "./orders.service";
+import { redeemCoupon, releaseCouponReservation } from "@/services/coupons/coupon.service";
 
 const WEBHOOK_PROCESSING_LEASE_MS = 5 * 60 * 1000;
 const FINAL_PAYMENT_STATUSES = [
@@ -172,6 +173,8 @@ async function confirmOrderPayment({ orderId, sessionId, paymentIntentId, note }
           );
         }
         await deductOrderInventory(orderId, session);
+        // Redeem coupon (idempotent — no-op if already redeemed)
+        await redeemCoupon(orderId, session);
       }
     });
   } finally {
@@ -252,6 +255,8 @@ async function handleExpiredCheckoutSession(session, reason = "Stripe checkout s
       if (order.inventoryDeducted) {
         await restoreOrderInventory(order._id, transactionSession);
       }
+      // Release coupon reservation (idempotent — no-op if already released or redeemed)
+      await releaseCouponReservation(order._id, transactionSession);
     });
   } finally {
     await transactionSession.endSession();

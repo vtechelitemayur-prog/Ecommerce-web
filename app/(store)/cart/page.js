@@ -10,15 +10,17 @@ import {
   ShieldCheck,
   Truck,
   RefreshCw,
+  Tag,
 } from "lucide-react";
 import { useCart } from "@/contexts/CartContext";
 import CartItem from "@/components/cart/CartItem";
+import CouponSection from "@/components/cart/CouponSection";
 import { Button, Card, Progress } from "@/components/ui";
 import { Container, PageHeader } from "@/components/layout";
 import { EmptyState, LoadingState } from "@/components/feedback";
 
 function CartContent() {
-  const { cartItems, clearCart, cartTotal, isLoaded, openCheckout, showToast } =
+  const { cartItems, clearCart, cartTotal, isLoaded, openCheckout, showToast, couponDiscount, couponShippingDiscount, appliedCoupon } =
     useCart();
   const searchParams = useSearchParams();
 
@@ -29,8 +31,9 @@ function CartContent() {
   }, [searchParams, openCheckout]);
 
   const shipping = cartTotal >= 150 ? 0 : 12.99;
-  const tax = cartTotal * 0.08;
-  const total = cartTotal + shipping + tax;
+  const effectiveShipping = Math.max(0, shipping - couponShippingDiscount);
+  const tax = (cartTotal - couponDiscount) * 0.08;
+  const total = Math.max(0, cartTotal - couponDiscount + effectiveShipping + tax);
   const freeShippingProgress = Math.min(100, (cartTotal / 150) * 100);
 
   if (!isLoaded) {
@@ -103,7 +106,7 @@ function CartContent() {
               <div className="bg-[#F7F5EC] border border-[#EAE6D8] rounded-xl p-3.5 mb-5">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="font-medium text-[#292D22]">
-                    {shipping === 0
+                    {effectiveShipping === 0
                       ? "Complimentary shipping unlocked!"
                       : `Add $${(150 - cartTotal).toFixed(2)} for free shipping`}
                   </span>
@@ -117,6 +120,9 @@ function CartContent() {
                 />
               </div>
 
+              {/* Coupon Section */}
+              <CouponSection shippingFee={shipping} />
+
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between text-[#77796D]">
                   <span>Subtotal ({totalItems} items)</span>
@@ -128,12 +134,26 @@ function CartContent() {
                   <span>Estimated Shipping</span>
                   <span
                     className={`font-medium ${
-                      shipping === 0 ? "text-[#606B45]" : "text-[#292D22]"
+                      effectiveShipping === 0 ? "text-[#606B45]" : "text-[#292D22]"
                     }`}
                   >
-                    {shipping === 0 ? "FREE" : `$${shipping.toFixed(2)}`}
+                    {effectiveShipping === 0 ? "FREE" : `$${effectiveShipping.toFixed(2)}`}
                   </span>
                 </div>
+                {couponDiscount > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span className="flex items-center gap-1">
+                      <Tag className="w-3.5 h-3.5" /> Coupon ({appliedCoupon?.code})
+                    </span>
+                    <span>-${couponDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {couponShippingDiscount > 0 && shipping > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span>Shipping Discount</span>
+                    <span>-${couponShippingDiscount.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[#77796D]">
                   <span>Estimated Tax (8%)</span>
                   <span className="font-medium text-[#292D22]">

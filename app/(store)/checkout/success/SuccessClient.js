@@ -321,12 +321,24 @@ export default function SuccessClient() {
                 <p className="text-[#77796D]">Phone: {order.shippingAddress?.phone}</p>
               </div>
 
-              <div className="bg-[#F7F5EC]/60 rounded-2xl p-4 border border-[#EAE6D8]/80 text-xs space-y-2">
+                <div className="bg-[#F7F5EC]/60 rounded-2xl p-4 border border-[#EAE6D8]/80 text-xs space-y-2">
                 <div className="flex justify-between text-[#77796D]">
                   <span>Subtotal</span>
                   <span className="text-[#292D22] font-medium">${order.subtotal?.toFixed(2)}</span>
                 </div>
-                {order.discount > 0 && (
+                {order.coupon?.discountAmount > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span>Coupon ({order.coupon.code})</span>
+                    <span>-${order.coupon.discountAmount?.toFixed(2)}</span>
+                  </div>
+                )}
+                {order.coupon?.shippingDiscount > 0 && (
+                  <div className="flex justify-between text-[#606B45] font-medium">
+                    <span>Shipping Discount</span>
+                    <span>-${order.coupon.shippingDiscount?.toFixed(2)}</span>
+                  </div>
+                )}
+                {!order.coupon && order.discount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-medium">
                     <span>Discount</span>
                     <span>-${order.discount?.toFixed(2)}</span>

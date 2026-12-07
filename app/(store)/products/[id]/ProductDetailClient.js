@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Star,
   Truck,
   RefreshCw,
   Shield,
@@ -18,6 +17,9 @@ import { products } from "@/data/products";
 import { useCart } from "@/contexts/CartContext";
 import AddToCart from "@/components/products/AddToCart";
 import ProductCard from "@/components/products/ProductCard";
+import ProductCouponOffers from "@/components/products/ProductCouponOffers";
+import ProductReviewsSection from "@/components/reviews/ProductReviewsSection";
+import StarRating from "@/components/reviews/StarRating";
 import { Badge, Breadcrumb, Button, Card } from "@/components/ui";
 import { Container } from "@/components/layout";
 import { QuantityStepper } from "@/components/forms";
@@ -38,6 +40,10 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
     firstAvailableVariant?.color || product.colors?.[0] || "",
   );
   const [quantity, setQuantity] = useState(1);
+  const [reviewSummary, setReviewSummary] = useState({
+    averageRating: Number(product.rating) || 0,
+    totalReviews: Number(product.numReviews ?? product.reviews) || 0,
+  });
 
   useEffect(() => {
     const refreshInventory = () => {
@@ -49,6 +55,17 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
       document.removeEventListener("visibilitychange", refreshInventory);
     };
   }, [router]);
+
+  const handleSummaryChange = useCallback((nextSummary) => {
+    if (!nextSummary) return;
+    const nextAvg = Number(nextSummary.averageRating) || 0;
+    const nextTotal = Number(nextSummary.totalReviews) || 0;
+    setReviewSummary((current) =>
+      current.averageRating === nextAvg && current.totalReviews === nextTotal
+        ? current
+        : { averageRating: nextAvg, totalReviews: nextTotal },
+    );
+  }, []);
 
   const wishlisted = isWishlisted(product.id);
   const images =
@@ -204,26 +221,21 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
               </h1>
 
               {/* Ratings */}
-              <div className="flex items-center gap-3 mb-5">
-                <div className="flex items-center gap-1">
-                  {[...Array(5)].map((_, i) => (
-                    <Star
-                      key={i}
-                      className={`w-4 h-4 ${
-                        i < Math.floor(product.rating)
-                          ? "fill-[#606B45] text-[#606B45]"
-                          : "text-[#EAE6D8] fill-[#EAE6D8]"
-                      }`}
-                    />
-                  ))}
-                  <span className="text-xs font-semibold ml-1 text-[#292D22]">
-                    {product.rating}
-                  </span>
-                </div>
-                <span className="text-xs text-[#77796D]">
-                  ({product.reviews} verified reviews)
+              <a
+                href="#customer-reviews"
+                className="inline-flex items-center gap-3 mb-5 group"
+              >
+                <StarRating
+                  value={reviewSummary.averageRating}
+                  size="md"
+                  showValue={reviewSummary.totalReviews > 0 || reviewSummary.averageRating > 0}
+                />
+                <span className="text-xs text-[#77796D] group-hover:text-[#606B45] transition-colors">
+                  {reviewSummary.totalReviews > 0
+                    ? `(${reviewSummary.totalReviews} customer review${reviewSummary.totalReviews === 1 ? "" : "s"})`
+                    : "(No reviews yet — Be the first to review)"}
                 </span>
-              </div>
+              </a>
 
               {/* Price Block */}
               <div className="flex items-baseline gap-3 mb-5 pb-5 border-b border-[#EAE6D8]">
@@ -240,6 +252,14 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
                     </span>
                   </>
                 )}
+              </div>
+
+              {/* Coupon Offers */}
+              <div className="mb-5">
+                <ProductCouponOffers
+                  productId={product._id || product.id}
+                  category={product.category}
+                />
               </div>
 
               <p className="text-sm text-[#77796D] leading-relaxed mb-6">
@@ -418,6 +438,12 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
             </div>
           </div>
         </Card>
+
+        {/* Customer Reviews & Ratings Section */}
+        <ProductReviewsSection
+          product={product}
+          onSummaryChange={handleSummaryChange}
+        />
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (

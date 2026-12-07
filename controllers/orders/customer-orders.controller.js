@@ -11,6 +11,7 @@
     restoreOrderInventory,
   } from "@/services/orders/orders.service";
   import { createStripeCheckoutSession } from "@/services/orders/stripe.service";
+  import { reserveCoupon, releaseCouponReservation } from "@/services/coupons/coupon.service";
 
   /**
    * POST /api/orders/checkout
@@ -35,6 +36,7 @@
         address,
         paymentMethod = "stripe",
         checkoutRequestId,
+        couponCode,
       } = body;
 
       // 1. Calculate & verify order prices & stock strictly on server
@@ -43,6 +45,7 @@
         items,
         address,
         paymentMethod,
+        couponCode: couponCode || null,
       });
       orderData.checkoutRequestId = checkoutRequestId.trim();
 
@@ -56,6 +59,19 @@
           "This checkout attempt is no longer active. Start a new checkout attempt.",
           409,
         );
+      }
+
+      // 3. Reserve coupon usage slot (after order exists, before Stripe session)
+      if (order.coupon?.couponId) {
+        await reserveCoupon({
+          couponId: order.coupon.couponId,
+          couponCode: order.coupon.code,
+          orderId: order._id,
+          customerId: userId || null,
+          guestIdentifier: userId ? null : address?.email?.trim().toLowerCase() || null,
+          discountAmount: order.coupon.discountAmount,
+          shippingDiscount: order.coupon.shippingDiscount || 0,
+        });
       }
 
       // 3. Create Stripe Checkout Session only for Stripe orders
@@ -115,6 +131,10 @@
           if (order.inventoryDeducted) {
             await restoreOrderInventory(order._id);
             order.inventoryDeducted = false;
+          }
+          // Release coupon reservation on Stripe session creation failure
+          if (order.coupon?.couponId) {
+            await releaseCouponReservation(order._id, null);
           }
           await order.save();
         } catch (cleanupError) {

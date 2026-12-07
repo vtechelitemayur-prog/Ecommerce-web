@@ -14,6 +14,8 @@ import {
   Users,
   UserCog,
   KeyRound,
+  Tag,
+  MessageSquare,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAdminLandingRoute } from "@/lib/admin-permissions";
@@ -82,6 +84,20 @@ export default function AdminSidebar({ isOpen, onClose }) {
       icon: KeyRound,
       exact: false,
       permission: "roles.edit",
+    },
+    {
+      href: "/admin/coupons",
+      label: "Coupon Management",
+      icon: Tag,
+      exact: false,
+      permission: "coupons.view",
+    },
+    {
+      href: "/admin/reviews",
+      label: "Reviews Management",
+      icon: MessageSquare,
+      exact: false,
+      permission: "reviews.view",
     },
   ];
 

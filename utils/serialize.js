@@ -81,8 +81,9 @@ export function serializeProduct(rawProduct) {
     bestseller: !!(p.bestseller || p.isFeatured),
     isFeatured: !!p.isFeatured,
     isNewArrival: !!p.isNewArrival,
-    rating: Number(p.rating) || 5.0,
-    reviews: Number(p.reviews) || 0,
+    rating: p.rating !== undefined && p.rating !== null ? Number(p.rating) || 0 : 0,
+    numReviews: Number(p.numReviews ?? p.reviews) || 0,
+    reviews: Number(p.numReviews ?? p.reviews) || 0,
     tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
     createdAt:
       p.createdAt instanceof Date
