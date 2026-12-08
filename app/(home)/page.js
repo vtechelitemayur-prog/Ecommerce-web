@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import connectDB from "@/lib/db";
 import Product from "@/models/Product";
+import { getProductDisplayLimit } from "@/services/settings/settings.service";
 import { products as staticFallbackProducts, categories } from "@/data/products";
 import { serializeProducts } from "@/utils/serialize";
 import ProductCard from "@/components/products/ProductCard";
@@ -35,7 +36,17 @@ async function HomePageContent() {
 
   try {
     await connectDB();
-    const raw = await Product.find({ status: "active" }).sort({ createdAt: -1 }).lean();
+    const displayLimit = await getProductDisplayLimit();
+    // Customer storefront: only active, in-stock products in the admin's saved
+    // merchandising order, capped by the configured display limit.
+    let query = Product.find({ status: "active", stock: { $gt: 0 } }).sort({
+      sortOrder: 1,
+      createdAt: -1,
+    });
+    if (displayLimit !== "all") {
+      query = query.limit(displayLimit);
+    }
+    const raw = await query.lean();
     if (raw && raw.length > 0) {
       activeProducts = serializeProducts(raw);
     }
@@ -50,12 +61,12 @@ async function HomePageContent() {
       ? activeProducts
       : serializeProducts(staticFallbackProducts);
 
-  const featured = productSource.filter((p) => p.isFeatured || p.featured).length >= 4
-    ? productSource.filter((p) => p.isFeatured || p.featured).slice(0, 4)
+  const featured = productSource.filter((p) => p.isFeatured).length >= 4
+    ? productSource.filter((p) => p.isFeatured).slice(0, 4)
     : productSource.slice(0, 4);
 
-  const bestsellers = productSource.filter((p) => p.bestseller || (p.reviews && p.reviews > 40)).length >= 4
-    ? productSource.filter((p) => p.bestseller || (p.reviews && p.reviews > 40)).slice(0, 4)
+  const bestsellers = productSource.filter((p) => p.isBestSeller).length >= 4
+    ? productSource.filter((p) => p.isBestSeller).slice(0, 4)
     : productSource.slice(0, 4);
 
   const newArrivals = productSource.filter((p) => p.isNewArrival).length >= 4
@@ -204,7 +215,7 @@ async function HomePageContent() {
       </section>
 
       {/* ─── 3. Featured Products ─── */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 sm:mb-12 gap-4">
           <div>
             <span className="text-xs uppercase tracking-wider font-semibold text-[#858E69] block mb-1">
@@ -230,7 +241,7 @@ async function HomePageContent() {
       </section>
 
       {/* ─── 4. Shop by Category ─── */}
-      <section className="bg-white border-y border-[#EAE6D8] py-16 sm:py-20">
+      <section className="bg-white border-y border-[#EAE6D8] py-14 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-xl mx-auto mb-12">
             <span className="text-xs uppercase tracking-wider font-semibold text-[#858E69] block mb-1">
@@ -273,7 +284,7 @@ async function HomePageContent() {
       <DealsSection products={dealProducts} />
 
       {/* ─── 6. New Arrivals ─── */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 sm:mb-12 gap-4">
           <div>
             <span className="text-xs uppercase tracking-wider font-semibold text-[#858E69] block mb-1">
@@ -299,7 +310,7 @@ async function HomePageContent() {
       </section>
 
       {/* ─── 7. Best Sellers ─── */}
-      <section className="bg-white border-y border-[#EAE6D8] py-16 sm:py-20">
+      <section className="bg-white border-y border-[#EAE6D8] py-14 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 sm:mb-12 gap-4">
             <div>
@@ -327,7 +338,7 @@ async function HomePageContent() {
       </section>
 
       {/* ─── 8. Promotional Banner ─── */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
         <div className="relative rounded-3xl overflow-hidden bg-[#414B30] text-white p-8 sm:p-14 border border-[#606B45]/40 shadow-md">
           <div className="relative z-10 max-w-xl space-y-4">
             <span className="text-xs uppercase tracking-widest text-[#858E69] font-semibold">
@@ -356,7 +367,7 @@ async function HomePageContent() {
       </section>
 
       {/* ─── 9. Testimonials ─── */}
-      <section className="bg-white border-y border-[#EAE6D8] py-16 sm:py-20">
+      <section className="bg-white border-y border-[#EAE6D8] py-14 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-xl mx-auto mb-12">
             <span className="text-xs uppercase tracking-wider font-semibold text-[#858E69] block mb-1">
@@ -437,7 +448,7 @@ async function HomePageContent() {
       <FaqSection />
 
       {/* ─── 11. Community Lookbook ─── */}
-      <section id="lookbook" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <section id="lookbook" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
         <div className="flex items-center justify-between mb-8">
           <div>
             <span className="text-xs uppercase tracking-wider font-semibold text-[#858E69] block mb-1">
@@ -476,7 +487,7 @@ async function HomePageContent() {
       {/* ─── 12. Philosophy / About ─── */}
       <section
         id="about"
-        className="bg-[#414B30] py-16 sm:py-20 px-4 sm:px-6 lg:px-8 border-t border-[#606B45]/40"
+        className="bg-[#414B30] py-14 sm:py-20 px-4 sm:px-6 lg:px-8 border-t border-[#606B45]/40"
       >
         <div className="max-w-4xl mx-auto text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#606B45] flex items-center justify-center mx-auto mb-6 shadow-sm">

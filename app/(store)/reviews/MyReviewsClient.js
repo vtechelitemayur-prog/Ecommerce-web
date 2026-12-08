@@ -10,37 +10,23 @@ import {
   MessageSquare,
   Package,
   RefreshCw,
+  Store,
   ThumbsUp,
   Trash2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import {
-  Alert,
   Badge,
   Button,
   Card,
   Pagination,
   Skeleton,
-  Tabs,
 } from "@/components/ui";
 import { Container, PageHeader } from "@/components/layout";
 import { ConfirmDialog, EmptyState, ErrorState } from "@/components/feedback";
 import StarRating from "@/components/reviews/StarRating";
 import ReviewFormModal from "@/components/reviews/ReviewFormModal";
-
-const STATUS_TABS = [
-  { id: "all", label: "All Reviews" },
-  { id: "approved", label: "Published" },
-  { id: "pending", label: "Pending" },
-  { id: "rejected", label: "Needs Changes" },
-];
-
-const REVIEW_STATUS_BADGE = {
-  approved: { label: "Published", variant: "success" },
-  pending: { label: "Pending Review", variant: "warning" },
-  rejected: { label: "Rejected", variant: "danger" },
-};
 
 export default function MyReviewsClient() {
   const router = useRouter();
@@ -51,7 +37,6 @@ export default function MyReviewsClient() {
   authFetchRef.current = authFetch;
 
   const [reviews, setReviews] = useState([]);
-  const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -79,7 +64,6 @@ export default function MyReviewsClient() {
       const params = new URLSearchParams({
         page: String(page),
         limit: "10",
-        status: statusFilter,
       });
       const res = await authFetchRef.current(
         `/api/reviews/my-reviews?${params.toString()}`,
@@ -95,7 +79,7 @@ export default function MyReviewsClient() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, page, statusFilter, userId]);
+  }, [isAuthenticated, page, userId]);
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -126,7 +110,7 @@ export default function MyReviewsClient() {
 
   if (authLoading || (!isAuthenticated && loading)) {
     return (
-      <div className="min-h-[75vh] bg-[#F7F5EC] py-10">
+      <div className="min-h-[75vh] bg-[#F7F5EC] py-8 sm:py-10">
         <Container size="md" className="space-y-4">
           <Skeleton className="h-24 w-full rounded-2xl" />
           <Skeleton className="h-40 w-full rounded-2xl" />
@@ -140,7 +124,7 @@ export default function MyReviewsClient() {
       <Container size="md" className="space-y-6">
         <PageHeader
           title="My Reviews"
-          subtitle="Track moderation status, edit feedback, or manage photos on your submitted reviews."
+          subtitle="View, edit, or delete reviews you have shared on delivered orders."
           breadcrumbs={[
             { label: "Home", href: "/" },
             { label: "Profile", href: "/profile" },
@@ -165,18 +149,6 @@ export default function MyReviewsClient() {
         />
 
         <Card padding="none" radius="xl" className="overflow-hidden shadow-sm">
-          <div className="px-4 py-3 border-b border-[#EAE6D8] bg-[#F7F5EC]/40">
-            <Tabs
-              items={STATUS_TABS}
-              value={statusFilter}
-              variant="admin"
-              onChange={(nextStatus) => {
-                setStatusFilter(nextStatus);
-                setPage(1);
-              }}
-            />
-          </div>
-
           {loading && reviews.length === 0 ? (
             <div className="p-5 space-y-4">
               {Array.from({ length: 3 }).map((_, idx) => (
@@ -201,28 +173,11 @@ export default function MyReviewsClient() {
               bordered={false}
               icon={<MessageSquare className="w-6 h-6" />}
               title="No reviews here yet"
-              description={
-                statusFilter === "all"
-                  ? "Browse our collection and share feedback on products you love."
-                  : "No reviews match this status filter."
-              }
+              description="Once an order is delivered, you can review products from My Orders or any product page."
               action={
-                statusFilter === "all" ? (
-                  <Button href="/products" size="sm">
-                    Browse Products
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setStatusFilter("all");
-                      setPage(1);
-                    }}
-                  >
-                    Show All Reviews
-                  </Button>
-                )
+                <Button href="/orders" size="sm">
+                  View My Orders
+                </Button>
               }
             />
           ) : (
@@ -232,9 +187,6 @@ export default function MyReviewsClient() {
               }`}
             >
               {reviews.map((review) => {
-                const statusMeta =
-                  REVIEW_STATUS_BADGE[review.status] ||
-                  REVIEW_STATUS_BADGE.pending;
                 const productHref = review.product
                   ? `/products/${review.product.slug || review.product.id}`
                   : "/products";
@@ -252,7 +204,7 @@ export default function MyReviewsClient() {
                       <div className="flex items-start gap-3.5 min-w-0">
                         <Link
                           href={productHref}
-                          className="relative w-14 h-16 rounded-xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0"
+                          className="relative w-14 aspect-[4/5] rounded-xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0"
                         >
                           {review.product?.image ? (
                             <Image
@@ -279,8 +231,8 @@ export default function MyReviewsClient() {
 
                           <div className="flex flex-wrap items-center gap-2">
                             <StarRating value={review.rating} size="xs" />
-                            <Badge variant={statusMeta.variant} size="xs">
-                              {statusMeta.label}
+                            <Badge variant="success" size="xs">
+                              Published
                             </Badge>
                             {review.isVerifiedPurchase && (
                               <Badge
@@ -329,12 +281,6 @@ export default function MyReviewsClient() {
                       </p>
                     </div>
 
-                    {review.status === "rejected" && review.rejectionReason && (
-                      <Alert variant="error" title="Moderation Note">
-                        {review.rejectionReason}
-                      </Alert>
-                    )}
-
                     {Array.isArray(review.images) && review.images.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         {review.images.map((img, idx) => (
@@ -351,6 +297,34 @@ export default function MyReviewsClient() {
                             />
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {review.adminReply?.message && (
+                      <div className="rounded-xl border border-[#DDE2D0] bg-[#FAF9F5] px-4 py-3 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#414B30]">
+                            <Store className="w-3.5 h-3.5 text-[#606B45]" />
+                            Response from Mayur Poshak
+                          </span>
+                          {(review.adminReply.updatedAt ||
+                            review.adminReply.repliedAt) && (
+                            <span className="text-[11px] text-[#77796D]">
+                              {new Date(
+                                review.adminReply.updatedAt ||
+                                  review.adminReply.repliedAt,
+                              ).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })}
+                              {review.adminReply.updatedAt ? " (Edited)" : ""}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm text-[#292D22] leading-relaxed whitespace-pre-line">
+                          {review.adminReply.message}
+                        </p>
                       </div>
                     )}
 

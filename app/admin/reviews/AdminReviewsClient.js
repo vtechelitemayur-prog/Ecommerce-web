@@ -9,15 +9,15 @@ import {
   Clock,
   Eye,
   MessageSquare,
+  MessageSquarePlus,
   MoreHorizontal,
   Package,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
   Star,
+  Store,
   ThumbsUp,
   Trash2,
-  XCircle,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -29,8 +29,6 @@ import {
   Card,
   DropdownMenu,
   FilterSelect,
-  FormField,
-  Modal,
   Pagination,
   Skeleton,
   Table,
@@ -40,7 +38,6 @@ import {
   TableHeader,
   TableRow,
   Tabs,
-  Textarea,
 } from "@/components/ui";
 import { ConfirmDialog, EmptyState, ErrorState } from "@/components/feedback";
 import { SearchInput } from "@/components/forms";
@@ -71,12 +68,6 @@ const SORT_OPTIONS = [
   { value: "helpful", label: "Most Helpful" },
 ];
 
-const STATUS_BADGE_MAP = {
-  pending: { label: "Pending", variant: "warning" },
-  approved: { label: "Approved", variant: "success" },
-  rejected: { label: "Rejected", variant: "danger" },
-};
-
 export default function AdminReviewsClient() {
   const { authFetch, hasPermission, user, isLoading: authLoading } = useAuth();
   const { showToast } = useCart();
@@ -95,7 +86,7 @@ export default function AdminReviewsClient() {
     totalPages: 1,
   });
 
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [replyFilter, setReplyFilter] = useState("all");
   const [ratingFilter, setRatingFilter] = useState("all");
   const [verifiedFilter, setVerifiedFilter] = useState("all");
   const [sort, setSort] = useState("newest");
@@ -105,15 +96,13 @@ export default function AdminReviewsClient() {
   const [fetchError, setFetchError] = useState("");
 
   const [detailReview, setDetailReview] = useState(null);
-  const [rejectModalReview, setRejectModalReview] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [rejectionError, setRejectionError] = useState("");
+  const [detailStartReply, setDetailStartReply] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [mutatingId, setMutatingId] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const requestSeqRef = useRef(0);
 
-  const canModerate = hasPermission("reviews.moderate");
+  const canReply = hasPermission("reviews.reply");
   const canDelete = hasPermission("reviews.delete");
 
   useEffect(() => {
@@ -139,7 +128,7 @@ export default function AdminReviewsClient() {
         const params = new URLSearchParams({
           page: String(pagination.page),
           limit: String(pagination.limit),
-          status: statusFilter,
+          replyStatus: replyFilter,
           rating: ratingFilter,
           verified: verifiedFilter,
           sort,
@@ -181,8 +170,8 @@ export default function AdminReviewsClient() {
       pagination.limit,
       pagination.page,
       ratingFilter,
+      replyFilter,
       sort,
-      statusFilter,
       userId,
       verifiedFilter,
     ],
@@ -192,49 +181,62 @@ export default function AdminReviewsClient() {
     fetchReviews();
   }, [fetchReviews]);
 
-  const handleModerate = async (review, nextStatus, reason = "") => {
-    if (!canModerate || mutatingId) return;
+  const handleSaveReply = async (review, message) => {
+    if (!canReply || mutatingId) return null;
     const reviewId = review.id || review._id;
     setMutatingId(reviewId);
     try {
       const res = await authFetch(`/api/admin/reviews/${reviewId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: nextStatus,
-          ...(nextStatus === "rejected" ? { rejectionReason: reason } : {}),
-        }),
+        body: JSON.stringify({ action: "save", message }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to moderate review");
+        throw new Error(data.error || "Failed to save store reply");
       }
 
-      showToast(`Review marked as ${nextStatus}`, "success", "Moderation Saved");
-      setRejectModalReview(null);
-      setRejectionReason("");
-      setRejectionError("");
+      showToast("Store reply published", "success", "Reply Saved");
       if (detailReview?.id === reviewId && data.review) {
         setDetailReview(data.review);
       }
       await fetchReviews({ silent: true });
+      return data.review || null;
     } catch (err) {
-      showToast(err.message || "Moderation failed", "error", "Error");
+      showToast(err.message || "Could not save store reply", "error", "Error");
+      return null;
     } finally {
       setMutatingId(null);
     }
   };
 
-  const handleConfirmRejectModal = async (event) => {
-    event.preventDefault();
-    if (!rejectModalReview) return;
-    const trimmed = rejectionReason.trim();
-    if (trimmed.length < 3) {
-      setRejectionError("Please provide a rejection reason (at least 3 characters).");
-      return;
+  const handleDeleteReply = async (review) => {
+    if (!canReply || mutatingId) return null;
+    const reviewId = review.id || review._id;
+    setMutatingId(reviewId);
+    try {
+      const res = await authFetch(`/api/admin/reviews/${reviewId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to delete store reply");
+      }
+
+      showToast("Store reply deleted", "success", "Reply Removed");
+      if (detailReview?.id === reviewId && data.review) {
+        setDetailReview(data.review);
+      }
+      await fetchReviews({ silent: true });
+      return data.review || null;
+    } catch (err) {
+      showToast(err.message || "Could not delete store reply", "error", "Error");
+      return null;
+    } finally {
+      setMutatingId(null);
     }
-    setRejectionError("");
-    await handleModerate(rejectModalReview, "rejected", trimmed);
   };
 
   const handleConfirmDelete = async () => {
@@ -272,7 +274,7 @@ export default function AdminReviewsClient() {
 
   const resetFilters = () => {
     requestSeqRef.current += 1;
-    setStatusFilter("all");
+    setReplyFilter("all");
     setRatingFilter("all");
     setVerifiedFilter("all");
     setSort("newest");
@@ -282,42 +284,35 @@ export default function AdminReviewsClient() {
   };
 
   const hasFilters =
-    statusFilter !== "all" ||
+    replyFilter !== "all" ||
     ratingFilter !== "all" ||
     verifiedFilter !== "all" ||
     Boolean(searchInput.trim());
 
-  const statusTabs = [
-    { id: "all", label: "All Reviews", count: stats?.totalReviews },
-    { id: "pending", label: "Pending", count: stats?.pendingReviews },
-    { id: "approved", label: "Approved", count: stats?.approvedReviews },
-    { id: "rejected", label: "Rejected", count: stats?.rejectedReviews },
+  const replyTabs = [
+    { id: "all", label: "All Published", count: stats?.totalReviews },
+    { id: "unreplied", label: "Awaiting Reply", count: stats?.unrepliedReviews },
+    { id: "replied", label: "Store Replied", count: stats?.repliedReviews },
   ];
 
   const overviewCards = [
     {
-      label: "Total Reviews",
+      label: "Published Reviews",
       value: stats ? String(stats.totalReviews ?? 0) : "—",
       icon: MessageSquare,
       tone: "text-[#606B45] bg-[#F7F5EC]",
     },
     {
-      label: "Approved Reviews",
-      value: stats ? String(stats.approvedReviews ?? 0) : "—",
-      icon: CheckCircle2,
+      label: "Store Replies",
+      value: stats ? String(stats.repliedReviews ?? 0) : "—",
+      icon: Store,
       tone: "text-emerald-700 bg-emerald-50",
     },
     {
-      label: "Pending Reviews",
-      value: stats ? String(stats.pendingReviews ?? 0) : "—",
+      label: "Awaiting Reply",
+      value: stats ? String(stats.unrepliedReviews ?? 0) : "—",
       icon: Clock,
       tone: "text-amber-700 bg-amber-50",
-    },
-    {
-      label: "Rejected Reviews",
-      value: stats ? String(stats.rejectedReviews ?? 0) : "—",
-      icon: XCircle,
-      tone: "text-red-700 bg-red-50",
     },
     {
       label: "Average Rating",
@@ -347,43 +342,28 @@ export default function AdminReviewsClient() {
 
   const buildRowActions = (review) => {
     const isBusy = mutatingId === review.id;
+    const hasReply = Boolean(review.adminReply?.message);
     const items = [
       {
-        label: "View Full Details",
+        label: "View Details",
         icon: <Eye className="w-3.5 h-3.5" />,
-        onClick: () => setDetailReview(review),
+        onClick: () => {
+          setDetailStartReply(false);
+          setDetailReview(review);
+        },
       },
     ];
 
-    if (canModerate) {
-      if (review.status !== "approved") {
-        items.push({
-          label: "Approve Review",
-          disabled: isBusy,
-          icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-          onClick: () => handleModerate(review, "approved", ""),
-        });
-      }
-      if (review.status !== "rejected") {
-        items.push({
-          label: "Reject Review",
-          disabled: isBusy,
-          icon: <XCircle className="w-3.5 h-3.5" />,
-          onClick: () => {
-            setRejectionReason(review.rejectionReason || "");
-            setRejectionError("");
-            setRejectModalReview(review);
-          },
-        });
-      }
-      if (review.status === "rejected") {
-        items.push({
-          label: "Restore to Pending",
-          disabled: isBusy,
-          icon: <RotateCcw className="w-3.5 h-3.5" />,
-          onClick: () => handleModerate(review, "pending", ""),
-        });
-      }
+    if (canReply) {
+      items.push({
+        label: hasReply ? "Edit Store Reply" : "Reply to Review",
+        disabled: isBusy,
+        icon: <MessageSquarePlus className="w-3.5 h-3.5" />,
+        onClick: () => {
+          setDetailStartReply(true);
+          setDetailReview(review);
+        },
+      });
     }
 
     if (canDelete) {
@@ -401,11 +381,11 @@ export default function AdminReviewsClient() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs sm:text-sm text-[#77796D]">
-          Moderate customer reviews, inspect verified order links, and monitor ratings.
+          View published customer reviews, respond as Mayur Poshak, and remove spam feedback.
         </p>
 
         <Button
@@ -427,7 +407,7 @@ export default function AdminReviewsClient() {
 
       <ReviewSectionTabs />
 
-      {/* 8 Overview Metric Cards */}
+      {/* Overview Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
         {overviewCards.map(({ label, value, icon: Icon, tone }) => (
           <Card key={label} padding="sm" className="flex items-start justify-between gap-3">
@@ -446,15 +426,15 @@ export default function AdminReviewsClient() {
         ))}
       </div>
 
-      {/* Tabs, Search & Moderation Table */}
+      {/* Tabs, Search & Reviews Table */}
       <Card padding="none" className="overflow-hidden">
         <div className="px-4 pt-3.5 pb-3 border-b border-[#EAE6D8] bg-[#F7F5EC]/35">
           <Tabs
-            items={statusTabs}
-            value={statusFilter}
+            items={replyTabs}
+            value={replyFilter}
             variant="admin"
-            onChange={(nextStatus) => {
-              setStatusFilter(nextStatus);
+            onChange={(nextReplyFilter) => {
+              setReplyFilter(nextReplyFilter);
               setPagination((prev) => ({ ...prev, page: 1 }));
             }}
           />
@@ -464,7 +444,7 @@ export default function AdminReviewsClient() {
           <SearchInput
             size="sm"
             wrapperClassName="flex-1"
-            placeholder="Search by customer, email, product, SKU, or review title..."
+            placeholder="Search by customer, email, product, SKU, order #, or title..."
             value={searchInput}
             loading={
               Boolean(searchInput.trim()) &&
@@ -567,7 +547,7 @@ export default function AdminReviewsClient() {
                     <TableHead>Customer</TableHead>
                     <TableHead>Product</TableHead>
                     <TableHead>Rating & Title</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>Store Reply</TableHead>
                     <TableHead>Purchase</TableHead>
                     <TableHead>Helpful</TableHead>
                     <TableHead>Submitted</TableHead>
@@ -576,9 +556,7 @@ export default function AdminReviewsClient() {
                 </TableHeader>
                 <TableBody>
                   {reviews.map((review) => {
-                    const statusBadge =
-                      STATUS_BADGE_MAP[review.status] ||
-                      STATUS_BADGE_MAP.pending;
+                    const hasReply = Boolean(review.adminReply?.message);
 
                     return (
                       <TableRow key={review.id}>
@@ -602,7 +580,7 @@ export default function AdminReviewsClient() {
 
                         <TableCell>
                           <div className="flex items-center gap-2.5 min-w-0 max-w-[200px]">
-                            <div className="relative w-9 h-11 rounded-lg overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
+                            <div className="relative w-9 aspect-[4/5] rounded-lg overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
                               {review.product?.image ? (
                                 <Image
                                   src={review.product.image}
@@ -629,7 +607,10 @@ export default function AdminReviewsClient() {
                             <StarRating value={review.rating} size="xs" />
                             <button
                               type="button"
-                              onClick={() => setDetailReview(review)}
+                              onClick={() => {
+                                setDetailStartReply(false);
+                                setDetailReview(review);
+                              }}
                               className="block max-w-[210px] truncate text-left font-medium text-[#292D22] hover:text-[#606B45] hover:underline cursor-pointer"
                             >
                               {review.title}
@@ -638,9 +619,15 @@ export default function AdminReviewsClient() {
                         </TableCell>
 
                         <TableCell className="whitespace-nowrap">
-                          <Badge variant={statusBadge.variant} size="xs">
-                            {statusBadge.label}
-                          </Badge>
+                          {hasReply ? (
+                            <Badge variant="success" size="xs">
+                              Replied
+                            </Badge>
+                          ) : (
+                            <Badge variant="neutral" size="xs">
+                              No Reply
+                            </Badge>
+                          )}
                         </TableCell>
 
                         <TableCell className="whitespace-nowrap">
@@ -700,8 +687,7 @@ export default function AdminReviewsClient() {
               }`}
             >
               {reviews.map((review) => {
-                const statusBadge =
-                  STATUS_BADGE_MAP[review.status] || STATUS_BADGE_MAP.pending;
+                const hasReply = Boolean(review.adminReply?.message);
                 return (
                   <div key={review.id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -714,7 +700,10 @@ export default function AdminReviewsClient() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => setDetailReview(review)}
+                          onClick={() => {
+                            setDetailStartReply(false);
+                            setDetailReview(review);
+                          }}
                           className="mt-1 text-left font-semibold text-sm text-[#292D22] hover:text-[#606B45] line-clamp-1"
                         >
                           {review.title}
@@ -738,9 +727,15 @@ export default function AdminReviewsClient() {
 
                     <div className="flex flex-wrap items-center gap-2">
                       <StarRating value={review.rating} size="xs" />
-                      <Badge variant={statusBadge.variant} size="xs">
-                        {statusBadge.label}
-                      </Badge>
+                      {hasReply ? (
+                        <Badge variant="success" size="xs">
+                          Replied
+                        </Badge>
+                      ) : (
+                        <Badge variant="neutral" size="xs">
+                          No Reply
+                        </Badge>
+                      )}
                       {review.isVerifiedPurchase && (
                         <Badge variant="success" size="xs">
                           Verified
@@ -770,67 +765,22 @@ export default function AdminReviewsClient() {
         )}
       </Card>
 
-      {/* Review Details & Direct Moderation Modal */}
+      {/* Review Details & Store Reply Modal */}
       <ReviewDetailModal
         review={detailReview}
         isOpen={Boolean(detailReview)}
-        onClose={() => setDetailReview(null)}
-        canModerate={canModerate}
+        onClose={() => {
+          setDetailReview(null);
+          setDetailStartReply(false);
+        }}
+        canReply={canReply}
         canDelete={canDelete}
-        moderating={mutatingId === detailReview?.id}
-        onModerate={handleModerate}
+        initialReplying={detailStartReply}
+        savingReply={mutatingId === detailReview?.id}
+        onSaveReply={handleSaveReply}
+        onDeleteReply={handleDeleteReply}
         onRequestDelete={(target) => setDeleteTarget(target)}
       />
-
-      {/* Reject Reason Modal (quick row action) */}
-      <Modal
-        isOpen={Boolean(rejectModalReview)}
-        onClose={() => !mutatingId && setRejectModalReview(null)}
-        title="Reject Review"
-        description={
-          rejectModalReview ? `Rejecting "${rejectModalReview.title}"` : undefined
-        }
-        size="sm"
-        closeOnBackdrop={!mutatingId}
-      >
-        <form onSubmit={handleConfirmRejectModal} className="space-y-4">
-          <FormField
-            label="Rejection Reason"
-            htmlFor="quick-rejection-reason"
-            required
-            error={rejectionError}
-          >
-            <Textarea
-              id="quick-rejection-reason"
-              rows={3}
-              maxLength={500}
-              placeholder="Explain why this review cannot be approved..."
-              value={rejectionReason}
-              onChange={(e) => setRejectionReason(e.target.value)}
-            />
-          </FormField>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={Boolean(mutatingId)}
-              onClick={() => setRejectModalReview(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="danger"
-              size="sm"
-              loading={Boolean(mutatingId)}
-            >
-              Reject Review
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Delete Confirmation Dialog */}
       <ConfirmDialog

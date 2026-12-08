@@ -27,15 +27,17 @@ const VARIANT_CLASSES = {
     "bg-white hover:bg-[#F7F5EC] text-[#292D22] border border-transparent shadow-xs",
 };
 
+// Unified control height scale — kept identical to Input/Select so buttons and
+// form controls align perfectly when placed side by side (toolbars, forms, drawers).
 const SIZE_CLASSES = {
-  xs: "h-7 px-2.5 text-[11px] rounded-lg gap-1",
-  sm: "h-8.5 px-3.5 text-xs rounded-xl gap-1.5",
-  md: "h-10 px-4 text-xs sm:text-sm rounded-xl gap-2",
-  lg: "h-11.5 px-6 text-sm rounded-xl gap-2",
-  "icon-xs": "h-7 w-7 p-0 rounded-lg",
-  "icon-sm": "h-8 w-8 p-0 rounded-xl",
-  icon: "h-9 w-9 p-0 rounded-xl",
-  "icon-lg": "h-10 w-10 p-0 rounded-xl",
+  xs: "h-8 px-3 text-[11px] rounded-lg gap-1",
+  sm: "h-9 px-3.5 text-xs rounded-xl gap-1.5",
+  md: "h-10.5 px-4 text-xs sm:text-sm rounded-xl gap-2",
+  lg: "h-12 px-6 text-sm rounded-xl gap-2",
+  "icon-xs": "h-8 w-8 p-0 rounded-lg",
+  "icon-sm": "h-9 w-9 p-0 rounded-xl",
+  icon: "h-10.5 w-10.5 p-0 rounded-xl",
+  "icon-lg": "h-12 w-12 p-0 rounded-xl",
 };
 
 /**

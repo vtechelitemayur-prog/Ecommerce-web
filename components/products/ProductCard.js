@@ -60,8 +60,8 @@ export default function ProductCard({ product }) {
 
   return (
     <div className="group mp-card overflow-hidden flex flex-col h-full rounded-2xl border border-[#EAE6D8] bg-white transition-all duration-300 hover:shadow-md">
-      {/* Responsive Aspect-Ratio Image Container */}
-      <div className="relative overflow-hidden aspect-[4/5] max-h-[190px] xs:max-h-[210px] sm:max-h-[240px] md:max-h-[260px] w-full bg-[#EAE6D8]">
+      {/* Uniform Aspect-Ratio Image Container */}
+      <div className="relative overflow-hidden aspect-[4/5] w-full bg-[#EAE6D8]">
         <Link
           href={productUrl}
           className="absolute inset-0 z-0 block"
@@ -79,9 +79,14 @@ export default function ProductCard({ product }) {
 
         {/* Badges */}
         <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 flex flex-col gap-1 pointer-events-none">
-          {(product.bestseller || product.isFeatured) && (
+          {product.isFeatured && (
+            <Badge variant="warning" size="xs" className="shadow-2xs">
+              Featured
+            </Badge>
+          )}
+          {product.isBestSeller && (
             <Badge variant="primary" size="xs" className="shadow-2xs">
-              {product.bestseller ? "Best Seller" : "Featured"}
+              Best Seller
             </Badge>
           )}
           {product.isNewArrival && (
@@ -146,7 +151,7 @@ export default function ProductCard({ product }) {
           <p className="text-[10px] sm:text-[11px] text-[#858E69] font-semibold mb-0.5 tracking-wider uppercase truncate">
             {product.category}
           </p>
-          <h3 className="text-[#292D22] font-medium text-xs sm:text-[13px] md:text-sm mb-1.5 line-clamp-1 sm:line-clamp-2 leading-snug group-hover:text-[#606B45] transition-colors">
+          <h3 className="text-[#292D22] font-medium text-xs sm:text-[13px] md:text-sm mb-1.5 line-clamp-2 min-h-[2.75em] leading-snug group-hover:text-[#606B45] transition-colors">
             {product.name}
           </h3>
           {isOutOfStock && (
@@ -224,7 +229,7 @@ export default function ProductCard({ product }) {
             {isOutOfStock ? (
               <span>Out</span>
             ) : (
-              <span className="hidden xs:inline">{added ? "Added" : "Add"}</span>
+              <span className="hidden sm:inline">{added ? "Added" : "Add"}</span>
             )}
           </Button>
         </div>

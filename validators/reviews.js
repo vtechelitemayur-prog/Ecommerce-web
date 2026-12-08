@@ -1,4 +1,4 @@
-import { MAX_REVIEW_IMAGES, REVIEW_STATUS } from "../models/Review.js";
+import { MAX_REVIEW_IMAGES } from "../models/Review.js";
 
 export const REVIEW_IMAGE_FOLDER = "mayur-poshak/reviews";
 export const ALLOWED_REVIEW_FIELDS = ["rating", "title", "description", "images"];
@@ -8,6 +8,7 @@ export const PROTECTED_REVIEW_FIELDS = [
   "order",
   "helpfulVotes",
   "helpfulCount",
+  "adminReply",
   "moderatedBy",
   "moderatedAt",
   "rejectionReason",
@@ -118,43 +119,38 @@ export function validateReviewInput(body, { partial = false } = {}) {
   return null;
 }
 
-export function validateReviewModerationInput(body) {
+export function validateAdminReplyInput(body) {
   if (!isPlainObject(body)) {
-    return "Invalid moderation request body";
+    return "Invalid store reply request body";
   }
 
   const keys = Object.keys(body);
-  if (keys.length === 0) {
-    return "Moderation status is required";
-  }
   for (const field of keys) {
-    if (!["status", "rejectionReason"].includes(field)) {
-      return `Unsupported moderation field: ${field}`;
+    if (!["action", "message"].includes(field)) {
+      return `Unsupported store reply field: ${field}`;
     }
   }
 
-  const validStatuses = Object.values(REVIEW_STATUS);
-  if (typeof body.status !== "string" || !validStatuses.includes(body.status)) {
-    return "Status must be pending, approved, or rejected";
+  const action =
+    typeof body.action === "string" ? body.action.trim().toLowerCase() : "save";
+  if (!["save", "delete"].includes(action)) {
+    return "Unsupported store reply action";
   }
 
-  if (body.rejectionReason !== undefined) {
-    if (typeof body.rejectionReason !== "string") {
-      return "Rejection reason must be text";
-    }
-    if (body.rejectionReason.trim().length > 500) {
-      return "Rejection reason must not exceed 500 characters";
-    }
+  if (action === "delete") {
+    return null;
   }
 
-  if (body.status === REVIEW_STATUS.REJECTED) {
-    const reason =
-      typeof body.rejectionReason === "string"
-        ? body.rejectionReason.trim()
-        : "";
-    if (reason.length < 3) {
-      return "Please provide a rejection reason (at least 3 characters)";
-    }
+  if (typeof body.message !== "string") {
+    return "Store reply message is required";
+  }
+
+  const trimmed = body.message.trim();
+  if (trimmed.length < 2) {
+    return "Store reply must be at least 2 characters";
+  }
+  if (trimmed.length > 1000) {
+    return "Store reply cannot exceed 1000 characters";
   }
 
   return null;

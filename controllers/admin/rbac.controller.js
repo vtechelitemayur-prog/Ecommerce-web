@@ -16,7 +16,7 @@ import {
   validateStaffUserInput,
   validateUserPatch,
 } from "@/validators/rbac";
-import User from "@/models/User";
+import User from "@/models/User";``
 import Role from "@/models/Role";
 import { authorizeAdminRequest } from "./rbac.helpers";
 

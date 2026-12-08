@@ -32,6 +32,7 @@ export default function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [hash, setHash] = useState("");
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 12);
@@ -44,6 +45,14 @@ export default function Header() {
     setIsMobileMenuOpen(false);
     setIsUserMenuOpen(false);
     setIsSearchOpen(false);
+  }, [pathname]);
+
+  // Track the URL hash so in-page anchors (e.g. /#about) highlight the right tab
+  useEffect(() => {
+    const syncHash = () => setHash(window.location.hash);
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
   }, [pathname]);
 
   // Lock body scroll when mobile side drawer is open & close on Escape
@@ -79,11 +88,21 @@ export default function Header() {
     { href: "/#about", label: "About" },
   ];
 
+  // Instant hash update on click (pushState does not fire "hashchange")
+  const syncHashFromHref = (href) => {
+    const index = href.indexOf("#");
+    setHash(index >= 0 ? href.slice(index) : "");
+  };
+
   const isLinkActive = (href) => {
-    if (href === "/") return pathname === "/";
-    if (href === "/products")
+    const hashIndex = href.indexOf("#");
+    const targetPath = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
+    const targetHash = hashIndex >= 0 ? href.slice(hashIndex) : "";
+
+    if (targetPath === "/") return pathname === "/" && hash === targetHash;
+    if (targetPath === "/products")
       return pathname === "/products" || pathname.startsWith("/products/");
-    if (href === "/cart") return pathname === "/cart";
+    if (targetPath === "/cart") return pathname === "/cart";
     return false;
   };
 
@@ -106,7 +125,7 @@ export default function Header() {
           </span>
         </div>
 
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 gap-2 sm:gap-4">
             {/* Brand Logo */}
             <Link
@@ -129,7 +148,10 @@ export default function Header() {
                   <Link
                     key={link.label}
                     href={link.href}
-                    onClick={() => setIsSearchOpen(false)}
+                    onClick={() => {
+                      setIsSearchOpen(false);
+                      syncHashFromHref(link.href);
+                    }}
                     className={`px-4 py-1.5 rounded-full text-xs font-medium tracking-wide transition-all ${
                       isActive
                         ? "bg-[#606B45] text-white shadow-xs"
@@ -386,6 +408,7 @@ export default function Header() {
                     onClick={() => {
                       setIsMobileMenuOpen(false);
                       setIsSearchOpen(false);
+                      syncHashFromHref(link.href);
                     }}
                     className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
                       isActive

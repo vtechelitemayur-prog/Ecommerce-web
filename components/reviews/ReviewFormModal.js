@@ -62,7 +62,7 @@ export function ReviewFormModal({
     setImages(targetReview?.images || []);
     setFormError("");
     unsavedUploadsRef.current = new Set();
-  }, [isOpen, existingReviewId]);
+  }, [isOpen, productId, existingReviewId]);
 
   const deleteTemporaryUpload = async (publicId) => {
     if (!publicId || !unsavedUploadsRef.current.has(publicId)) return;
@@ -209,8 +209,8 @@ export function ReviewFormModal({
       showToast(
         data.message ||
           (isEdit
-            ? "Review updated and submitted for moderation"
-            : "Review submitted for moderation"),
+            ? "Review updated successfully"
+            : "Your review has been published"),
         "success",
         isEdit ? "Review Updated" : "Thank You!",
       );
@@ -233,12 +233,6 @@ export function ReviewFormModal({
       closeOnBackdrop={!submitting && !uploading}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Alert variant="info">
-          {isEdit
-            ? "Updating your review resets its status to Pending until our team re-approves it."
-            : "Reviews undergo quick moderation before appearing on the storefront."}
-        </Alert>
-
         {formError && <Alert variant="error">{formError}</Alert>}
 
         <FormField label="Overall Rating" required>

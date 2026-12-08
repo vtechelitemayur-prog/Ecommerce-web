@@ -6,7 +6,7 @@ const SIZE_CLASSES = {
   xs: "h-8 pl-2.5 pr-7 text-xs rounded-lg",
   sm: "h-9 pl-3 pr-8 text-xs rounded-xl",
   md: "h-10.5 pl-3.5 pr-9 text-xs sm:text-sm rounded-xl",
-  lg: "h-11.5 pl-4 pr-10 text-sm rounded-xl",
+  lg: "h-12 pl-4 pr-10 text-sm rounded-xl",
 };
 
 /**

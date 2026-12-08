@@ -16,8 +16,8 @@ export function Skeleton({ className, ...props }) {
 export function ProductCardSkeleton() {
   return (
     <div className="bg-white rounded-2xl border border-[#EAE6D8] overflow-hidden animate-pulse">
-      <div className="aspect-[4/5] max-h-[220px] bg-[#EAE6D8]" />
-      <div className="p-4 space-y-2.5">
+      <div className="aspect-[4/5] w-full bg-[#EAE6D8]" />
+      <div className="p-2.5 sm:p-3.5 space-y-2.5">
         <div className="h-3 w-16 bg-[#EAE6D8] rounded" />
         <div className="h-4 w-3/4 bg-[#EAE6D8] rounded" />
         <div className="h-4 w-1/3 bg-[#EAE6D8] rounded" />

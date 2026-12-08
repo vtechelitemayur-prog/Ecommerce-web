@@ -519,7 +519,7 @@ export default function AdminOrdersClient() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* A. Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs sm:text-sm text-[#77796D]">

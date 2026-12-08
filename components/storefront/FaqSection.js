@@ -32,7 +32,7 @@ export default function FaqSection() {
   const [openIndex, setOpenIndex] = useState(0);
 
   return (
-    <section className="bg-white border-y border-[#EAE6D8] py-12 sm:py-20">
+    <section className="bg-white border-y border-[#EAE6D8] py-14 sm:py-20">
       <Container size="md">
         <div className="text-center mb-8 sm:mb-12">
           <Badge

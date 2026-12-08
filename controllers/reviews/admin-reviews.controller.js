@@ -1,13 +1,14 @@
 import { revalidatePath } from "next/cache";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import { authorizeAdminRequest } from "@/controllers/admin/rbac.helpers";
-import { validateReviewModerationInput } from "@/validators/reviews";
+import { validateAdminReplyInput } from "@/validators/reviews";
 import {
+  deleteAdminReviewReply,
   deleteReviewAdmin,
   getAdminReviewAnalytics,
   getAdminReviewById,
   listAdminReviews,
-  moderateReviewAdmin,
+  saveAdminReviewReply,
 } from "@/services/reviews/admin-reviews.service";
 
 function rethrowPrerenderInterruption(error) {
@@ -33,7 +34,7 @@ export async function listAdminReviewsController(request) {
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "15", 10) || 15));
-    const status = searchParams.get("status")?.trim() || "all";
+    const replyStatus = searchParams.get("replyStatus")?.trim() || "all";
     const rating = searchParams.get("rating")?.trim() || "all";
     const verified = searchParams.get("verified")?.trim() || "all";
     const search = searchParams.get("search")?.trim() || "";
@@ -42,7 +43,7 @@ export async function listAdminReviewsController(request) {
     const result = await listAdminReviews({
       page,
       limit,
-      status,
+      replyStatus,
       rating,
       verified,
       search,
@@ -79,39 +80,49 @@ export async function getAdminReviewByIdController(request, context) {
   }
 }
 
-export async function moderateAdminReviewController(request, context) {
+export async function replyAdminReviewController(request, context) {
   try {
     const authorization = await authorizeAdminRequest(
       request,
-      "reviews.moderate",
+      "reviews.reply",
     );
     if (authorization.response) return authorization.response;
 
     const { id } = await context.params;
     const body = await request.json().catch(() => null);
-    const validationError = validateReviewModerationInput(body);
+    const validationError = validateAdminReplyInput(body);
     if (validationError) {
       return jsonError(validationError, 400);
     }
 
-    const result = await moderateReviewAdmin({
-      reviewId: id,
-      status: body.status,
-      rejectionReason: body.rejectionReason || "",
-      adminUser: authorization.user,
-    });
+    const action =
+      typeof body.action === "string"
+        ? body.action.trim().toLowerCase()
+        : "save";
+
+    const result =
+      action === "delete"
+        ? await deleteAdminReviewReply({ reviewId: id })
+        : await saveAdminReviewReply({
+            reviewId: id,
+            message: body.message,
+            adminUser: authorization.user,
+          });
 
     revalidateProductStorefront(result.productId, result.productSlug);
 
     return jsonSuccess({
-      message: `Review marked as ${body.status}`,
+      message:
+        action === "delete"
+          ? "Store reply deleted"
+          : "Store reply saved",
       review: result.review,
     });
   } catch (error) {
     rethrowPrerenderInterruption(error);
-    console.error("[Admin Moderate Review Error]:", error);
+    console.error("[Admin Reply Review Error]:", error);
     return jsonError(
-      error.message || "Failed to moderate review",
+      error.message || "Failed to save store reply",
       error.status || 500,
     );
   }

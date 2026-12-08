@@ -146,9 +146,19 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
 
               {/* Badges */}
               <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none">
-                {product.bestseller && (
+                {product.isFeatured && (
+                  <span className="bg-amber-600 text-white text-[11px] font-medium px-2.5 py-0.5 rounded-full shadow-xs">
+                    Featured
+                  </span>
+                )}
+                {product.isBestSeller && (
                   <span className="bg-[#606B45] text-white text-[11px] font-medium px-2.5 py-0.5 rounded-full shadow-xs">
                     Best Seller
+                  </span>
+                )}
+                {product.isNewArrival && (
+                  <span className="bg-[#414B30] text-white text-[11px] font-medium px-2.5 py-0.5 rounded-full shadow-xs">
+                    New Arrival
                   </span>
                 )}
                 {discount && (
@@ -441,6 +451,7 @@ export default function ProductDetailClient({ product, relatedProducts: initialR
 
         {/* Customer Reviews & Ratings Section */}
         <ProductReviewsSection
+          key={product._id || product.id}
           product={product}
           onSummaryChange={handleSummaryChange}
         />

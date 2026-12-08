@@ -78,9 +78,13 @@ export function serializeProduct(rawProduct) {
     stock: Number(p.stock) || 0,
     variants,
     status: String(p.status || "active"),
-    bestseller: !!(p.bestseller || p.isFeatured),
-    isFeatured: !!p.isFeatured,
+    // Best Seller is an independent admin-controlled flag. `bestseller` is kept
+    // as a legacy alias so existing components keep working.
+    isBestSeller: !!(p.isBestSeller ?? p.bestseller),
+    bestseller: !!(p.isBestSeller ?? p.bestseller),
+    isFeatured: !!(p.isFeatured ?? p.featured),
     isNewArrival: !!p.isNewArrival,
+    sortOrder: p.sortOrder ?? null,
     rating: p.rating !== undefined && p.rating !== null ? Number(p.rating) || 0 : 0,
     numReviews: Number(p.numReviews ?? p.reviews) || 0,
     reviews: Number(p.numReviews ?? p.reviews) || 0,

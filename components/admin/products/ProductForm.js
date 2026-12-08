@@ -154,6 +154,7 @@ export default function ProductForm({
   // Status & Badges
   const [status, setStatus] = useState(initialData?.status || "active");
   const [isFeatured, setIsFeatured] = useState(!!initialData?.isFeatured);
+  const [isBestSeller, setIsBestSeller] = useState(!!initialData?.isBestSeller);
   const [isNewArrival, setIsNewArrival] = useState(
     initialData?.isNewArrival !== undefined ? !!initialData.isNewArrival : true
   );
@@ -179,6 +180,7 @@ export default function ProductForm({
     stock,
     status,
     isFeatured,
+    isBestSeller,
     isNewArrival,
     uploadingImage,
   });
@@ -431,6 +433,7 @@ export default function ProductForm({
       variants: variantsEnabled ? variants : [],
       status,
       isFeatured,
+      isBestSeller,
       isNewArrival,
     };
 
@@ -986,7 +989,7 @@ export default function ProductForm({
             Choose storefront availability and merchandising placements.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-end">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
           <FormField label="Status" htmlFor="product-status" required>
             <FilterSelect
               id="product-status"
@@ -1005,6 +1008,15 @@ export default function ProductForm({
               label="Featured product"
               checked={isFeatured}
               onChange={(event) => setIsFeatured(event.target.checked)}
+            />
+          </div>
+
+          <div className="sm:pb-2">
+            <Checkbox
+              id="product-best-seller"
+              label="Best seller"
+              checked={isBestSeller}
+              onChange={(event) => setIsBestSeller(event.target.checked)}
             />
           </div>
 

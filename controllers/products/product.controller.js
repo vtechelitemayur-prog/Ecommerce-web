@@ -119,6 +119,7 @@
         status,
         isFeatured,
         isNewArrival,
+        isBestSeller,
         tags,
       } = body;
 
@@ -255,6 +256,7 @@
       if (status !== undefined) product.status = status;
       if (isFeatured !== undefined) product.isFeatured = !!isFeatured;
       if (isNewArrival !== undefined) product.isNewArrival = !!isNewArrival;
+      if (isBestSeller !== undefined) product.isBestSeller = !!isBestSeller;
       if (tags !== undefined) {
         product.tags = Array.isArray(tags) ? tags.map((t) => t.trim()).filter(Boolean) : [];
       }

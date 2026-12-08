@@ -13,8 +13,15 @@ import {
   RefreshCw,
   MoreHorizontal,
   Star,
+  Award,
   Sparkles,
   ChevronDown,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  GripVertical,
+  Save,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -43,6 +50,10 @@ import {
   getProductStockStatus,
   LOW_STOCK_THRESHOLD,
 } from "@/utils/product-inventory";
+import {
+  PRODUCT_DISPLAY_LIMIT_OPTIONS,
+  DEFAULT_PRODUCT_DISPLAY_LIMIT,
+} from "@/constants/merchandising";
 
 const EditProductClient = dynamic(
   () => import("./edit/[id]/EditProductClient"),
@@ -216,6 +227,18 @@ export default function AdminProductsClient() {
   const requestSeqRef = useRef(0);
   const requestControllerRef = useRef(null);
   const countsLoadedRef = useRef(false);
+
+  // Merchandising: storefront display limit (persisted globally in settings)
+  const [displayLimit, setDisplayLimit] = useState(DEFAULT_PRODUCT_DISPLAY_LIMIT);
+  const [displayLimitLoading, setDisplayLimitLoading] = useState(false);
+  const [isSavingDisplayLimit, setIsSavingDisplayLimit] = useState(false);
+
+  // Merchandising: global product ordering (drag-and-drop arrange mode)
+  const [isArrangeMode, setIsArrangeMode] = useState(false);
+  const [isLoadingArrange, setIsLoadingArrange] = useState(false);
+  const [orderedProducts, setOrderedProducts] = useState([]);
+  const [draggedIndex, setDraggedIndex] = useState(null);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -467,6 +490,190 @@ export default function AdminProductsClient() {
     }
   };
 
+  const fetchDisplayLimit = useCallback(async () => {
+    try {
+      setDisplayLimitLoading(true);
+      const res = await authFetch("/api/products/merchandising");
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to load display limit");
+      }
+      const value = data.settings?.productDisplayLimit;
+      setDisplayLimit(
+        value === undefined || value === null
+          ? DEFAULT_PRODUCT_DISPLAY_LIMIT
+          : String(value),
+      );
+    } catch (err) {
+      console.error("Error fetching merchandising settings:", err);
+    } finally {
+      setDisplayLimitLoading(false);
+    }
+  }, [authFetch]);
+
+  useEffect(() => {
+    if (
+      !authLoading &&
+      isAuthenticated &&
+      isAdmin &&
+      hasPermission("products.view")
+    ) {
+      void fetchDisplayLimit();
+    }
+  }, [authLoading, isAuthenticated, isAdmin, hasPermission, fetchDisplayLimit]);
+
+  const handleDisplayLimitChange = async (value) => {
+    if (isSavingDisplayLimit || value === displayLimit) return;
+    if (!hasPermission("products.edit")) {
+      showToast(
+        "You do not have permission to change merchandising settings",
+        "error",
+        "Not Allowed",
+      );
+      return;
+    }
+
+    const previous = displayLimit;
+    setDisplayLimit(value);
+    try {
+      setIsSavingDisplayLimit(true);
+      const res = await authFetch("/api/products/merchandising", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productDisplayLimit: value }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Could not update display limit");
+      }
+      const saved = data.settings?.productDisplayLimit;
+      setDisplayLimit(
+        saved === undefined || saved === null ? DEFAULT_PRODUCT_DISPLAY_LIMIT : String(saved),
+      );
+      const label =
+        PRODUCT_DISPLAY_LIMIT_OPTIONS.find((option) => option.value === value)
+          ?.label || value;
+      showToast(`Storefront now shows: ${label}`, "success", "Display Limit Updated");
+    } catch (err) {
+      setDisplayLimit(previous);
+      showToast(err.message || "Could not update display limit", "error", "Error");
+    } finally {
+      setIsSavingDisplayLimit(false);
+    }
+  };
+
+  // Load every product (paged) sorted by the saved merchandising order so the
+  // admin can rearrange the full catalog, not just the current page.
+  const loadProductsForArrange = useCallback(async () => {
+    const pageSize = 100;
+    let page = 1;
+    let totalPages = 1;
+    const collected = [];
+
+    do {
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(pageSize),
+        sort: "newest",
+        includeCounts: "false",
+      });
+      const res = await authFetch(`/api/products?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to load products");
+      }
+      collected.push(...(data.products || []));
+      totalPages = Math.max(1, data.pagination?.totalPages ?? 1);
+      page += 1;
+    } while (page <= totalPages);
+
+    return collected.sort((a, b) => {
+      const aOrder = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      const bOrder = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return (
+        new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    });
+  }, [authFetch]);
+
+  const handleEnterArrangeMode = async () => {
+    if (isLoadingArrange) return;
+    try {
+      setIsLoadingArrange(true);
+      const ordered = await loadProductsForArrange();
+      setOrderedProducts(ordered);
+      setDraggedIndex(null);
+      setIsArrangeMode(true);
+    } catch (err) {
+      showToast(err.message || "Could not load products to arrange", "error", "Error");
+    } finally {
+      setIsLoadingArrange(false);
+    }
+  };
+
+  const handleExitArrangeMode = () => {
+    setIsArrangeMode(false);
+    setDraggedIndex(null);
+    setOrderedProducts([]);
+  };
+
+  const moveOrderedProduct = (index, direction) => {
+    setOrderedProducts((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const handleOrderDragStart = (index) => {
+    setDraggedIndex(index);
+  };
+
+  const handleOrderDragOver = (event, index) => {
+    event.preventDefault();
+    if (draggedIndex === null || draggedIndex === index) return;
+    setOrderedProducts((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(draggedIndex, 1);
+      next.splice(index, 0, moved);
+      return next;
+    });
+    setDraggedIndex(index);
+  };
+
+  const handleOrderDragEnd = () => {
+    setDraggedIndex(null);
+  };
+
+  const handleSaveOrder = async () => {
+    if (isSavingOrder || !hasPermission("products.edit")) return;
+    try {
+      setIsSavingOrder(true);
+      const orderedIds = orderedProducts.map((product) => product._id || product.id);
+      const res = await authFetch("/api/products/reorder", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderedIds }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Could not save product order");
+      }
+      showToast("Storefront product order saved", "success", "Order Updated");
+      setIsArrangeMode(false);
+      setDraggedIndex(null);
+      setOrderedProducts([]);
+      await fetchProducts({ includeCounts: true });
+    } catch (err) {
+      showToast(err.message || "Could not save product order", "error", "Error");
+    } finally {
+      setIsSavingOrder(false);
+    }
+  };
+
   const canEdit = hasPermission("products.edit");
   const canCreate = hasPermission("products.create");
   const canDelete = hasPermission("products.delete");
@@ -545,6 +752,20 @@ export default function AdminProductsClient() {
               : `"${product.name}" marked as New Arrival`
           ),
       });
+      items.push({
+        label: product.isBestSeller ? "Remove Best Seller" : "Mark as Best Seller",
+        selected: product.isBestSeller,
+        disabled: isBusy,
+        icon: <Award className="w-3.5 h-3.5" />,
+        onClick: () =>
+          handleQuickPatch(
+            product,
+            { isBestSeller: !product.isBestSeller },
+            product.isBestSeller
+              ? `"${product.name}" removed from Best Sellers`
+              : `"${product.name}" marked as Best Seller`
+          ),
+      });
     }
 
     if (canDelete) {
@@ -606,7 +827,7 @@ export default function AdminProductsClient() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs sm:text-sm text-[#77796D]">
@@ -614,28 +835,65 @@ export default function AdminProductsClient() {
         </p>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => fetchProducts({ includeCounts: true })}
-            disabled={loading}
-            leftIcon={
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[#606B45]" : ""}`}
-              />
-            }
-          >
-            Refresh
-          </Button>
-          {canCreate && (
-            <Button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              size="sm"
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-            >
-              Add Product
-            </Button>
+          {isArrangeMode ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExitArrangeMode}
+                disabled={isSavingOrder}
+                leftIcon={<X className="w-3.5 h-3.5" />}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleSaveOrder}
+                loading={isSavingOrder}
+                disabled={orderedProducts.length === 0}
+                leftIcon={<Save className="w-3.5 h-3.5" />}
+              >
+                Save Order
+              </Button>
+            </>
+          ) : (
+            <>
+              {canEdit && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleEnterArrangeMode}
+                  disabled={loading}
+                  loading={isLoadingArrange}
+                  leftIcon={<ArrowUpDown className="w-3.5 h-3.5" />}
+                >
+                  Arrange Order
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fetchProducts({ includeCounts: true })}
+                disabled={loading}
+                leftIcon={
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[#606B45]" : ""}`}
+                  />
+                }
+              >
+                Refresh
+              </Button>
+              {canCreate && (
+                <Button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  size="sm"
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                >
+                  Add Product
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -659,7 +917,149 @@ export default function AdminProductsClient() {
         ))}
       </div>
 
-      {/* Status Tabs, Filters & Catalog Table */}
+      {/* Arrange Order (drag-and-drop) or Catalog Table */}
+      {isArrangeMode ? (
+        <Card padding="none" className="overflow-hidden">
+          <div className="px-4 pt-3.5 pb-3 border-b border-[#EAE6D8] bg-[#F7F5EC]/35">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#292D22]">
+                  <ArrowUpDown className="w-4 h-4 text-[#606B45]" />
+                  Arrange Storefront Order
+                </h3>
+                <p className="mt-1 text-xs text-[#77796D]">
+                  Drag rows or use the arrows to set the order customers see. Item 1 appears
+                  first. Out-of-stock products keep their saved position.
+                </p>
+              </div>
+              <Badge variant="subtle" size="xs">
+                {orderedProducts.length} product
+                {orderedProducts.length === 1 ? "" : "s"}
+              </Badge>
+            </div>
+          </div>
+
+          {orderedProducts.length === 0 ? (
+            <EmptyState
+              bordered={false}
+              icon={<Package className="w-6 h-6" />}
+              title="No products to arrange"
+              description="Add products first, then come back to arrange the storefront order."
+            />
+          ) : (
+            <ul className="divide-y divide-[#EAE6D8]">
+              {orderedProducts.map((product, index) => {
+                const imgSrc = product.image || product.images?.[0];
+                const isOutOfStock = (product.stock ?? 0) <= 0;
+                return (
+                  <li
+                    key={product._id || product.id}
+                    draggable
+                    onDragStart={() => handleOrderDragStart(index)}
+                    onDragOver={(event) => handleOrderDragOver(event, index)}
+                    onDrop={(event) => event.preventDefault()}
+                    onDragEnd={handleOrderDragEnd}
+                    className={`flex items-center gap-3 px-4 py-2.5 transition-colors ${
+                      draggedIndex === index
+                        ? "bg-[#F7F5EC]"
+                        : "bg-white hover:bg-[#F7F5EC]/60"
+                    }`}
+                  >
+                    <GripVertical
+                      className="w-4 h-4 shrink-0 text-[#B8B4A4] cursor-grab"
+                      aria-hidden="true"
+                    />
+                    <span className="w-6 shrink-0 text-center text-xs font-semibold text-[#77796D]">
+                      {index + 1}
+                    </span>
+                    <div className="relative w-9 h-11 rounded-lg overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
+                      {imgSrc ? (
+                        <Image
+                          src={imgSrc}
+                          alt={product.name}
+                          fill
+                          sizes="36px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[#858E69]">
+                          <Package className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#292D22]">
+                        {product.name}
+                      </p>
+                      <p className="truncate text-[11px] text-[#77796D]">
+                        {product.category}
+                        {product.SKU ? ` · ${product.SKU}` : ""}
+                      </p>
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                      {isOutOfStock && (
+                        <Badge variant="danger" size="xs" dot>
+                          Out of Stock
+                        </Badge>
+                      )}
+                      {product.status !== "active" && (
+                        <Badge variant="neutral" size="xs">
+                          {PRODUCT_STATUS_BADGE[product.status]?.label || product.status}
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => moveOrderedProduct(index, -1)}
+                        disabled={index === 0}
+                        aria-label={`Move ${product.name} up`}
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => moveOrderedProduct(index, 1)}
+                        disabled={index === orderedProducts.length - 1}
+                        aria-label={`Move ${product.name} down`}
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#EAE6D8] px-4 py-3">
+            <p className="text-[11px] text-[#77796D]">
+              Changes are saved only when you click “Save Order”.
+            </p>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExitArrangeMode}
+                disabled={isSavingOrder}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleSaveOrder}
+                loading={isSavingOrder}
+                disabled={orderedProducts.length === 0}
+                leftIcon={<Save className="w-3.5 h-3.5" />}
+              >
+                Save Order
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : (
       <Card padding="none" className="overflow-hidden">
         <div className="px-4 pt-3.5 pb-3 border-b border-[#EAE6D8] bg-[#F7F5EC]/35">
           <Tabs
@@ -712,6 +1112,23 @@ export default function AdminProductsClient() {
               setPagination((prev) => ({ ...prev, page: 1 }));
             }}
           />
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden lg:inline whitespace-nowrap text-[11px] font-medium text-[#77796D]">
+              Storefront shows
+            </span>
+            <FilterSelect
+              id="product-display-limit"
+              ariaLabel="Storefront product display limit"
+              value={displayLimit}
+              options={PRODUCT_DISPLAY_LIMIT_OPTIONS}
+              minMenuWidth={180}
+              loading={displayLimitLoading || isSavingDisplayLimit}
+              disabled={!canEdit}
+              className="flex-1 md:!w-40"
+              onValueChange={handleDisplayLimitChange}
+            />
+          </div>
         </div>
 
         {loading && products.length === 0 ? (
@@ -789,7 +1206,7 @@ export default function AdminProductsClient() {
                       <TableRow key={productId}>
                         <TableCell className="min-w-[240px]">
                           <div className="flex items-center gap-3">
-                            <div className="relative w-11 h-13 rounded-xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
+                            <div className="relative w-11 aspect-[4/5] rounded-xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
                               {imgSrc ? (
                                 <Image
                                   src={imgSrc}
@@ -824,6 +1241,11 @@ export default function AdminProductsClient() {
                                 {product.isFeatured && (
                                   <Badge variant="warning" size="xs">
                                     Featured
+                                  </Badge>
+                                )}
+                                {product.isBestSeller && (
+                                  <Badge variant="primary" size="xs">
+                                    Best Seller
                                   </Badge>
                                 )}
                                 {product.isNewArrival && (
@@ -1059,6 +1481,16 @@ export default function AdminProductsClient() {
                               Featured
                             </Badge>
                           )}
+                          {product.isBestSeller && (
+                            <Badge variant="primary" size="xs">
+                              Best Seller
+                            </Badge>
+                          )}
+                          {product.isNewArrival && (
+                            <Badge variant="dark" size="xs">
+                              New
+                            </Badge>
+                          )}
                           {canEdit ? (
                             <FilterSelect
                               id={`mobile-product-status-${productId}`}
@@ -1103,6 +1535,7 @@ export default function AdminProductsClient() {
           </>
         )}
       </Card>
+      )}
 
       {editingProductId && (
         <EditProductClient

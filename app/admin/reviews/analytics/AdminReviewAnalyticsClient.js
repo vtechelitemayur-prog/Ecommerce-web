@@ -77,7 +77,7 @@ function ProductLeaderboardCard({ title, subtitle, items = [], emptyText }) {
                 <span className="text-[11px] font-mono text-stone-400 w-5 shrink-0">
                   {String(idx + 1).padStart(2, "0")}
                 </span>
-                <div className="relative w-9 h-10 rounded-lg overflow-hidden bg-[#EAE6D8] shrink-0">
+                <div className="relative w-9 aspect-[4/5] rounded-lg overflow-hidden bg-[#EAE6D8] shrink-0">
                   {item.image ? (
                     <Image
                       src={item.image}
@@ -170,11 +170,11 @@ export default function AdminReviewAnalyticsClient() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Top Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs sm:text-sm text-[#77796D]">
-          Review submissions, moderation breakdown, and product rating leaderboards.
+          Published review volume, store responses, and product rating leaderboards.
         </p>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -241,27 +241,27 @@ export default function AdminReviewAnalyticsClient() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard
-                label="Total Reviews"
+                label="Published Reviews"
                 value={analytics.allTime.totalReviews}
-                note={`${analytics.allTime.approvedCount} approved · ${analytics.allTime.pendingCount} pending`}
+                note={`${analytics.allTime.verifiedCount} verified purchases`}
                 Icon={MessageSquare}
               />
               <MetricCard
                 label="Average Rating"
                 value={`${Number(analytics.allTime.averageRating || 0).toFixed(2)} ★`}
-                note={`Across ${analytics.allTime.approvedCount} approved reviews`}
+                note={`Across ${analytics.allTime.publishedCount} published reviews`}
                 Icon={Star}
               />
               <MetricCard
-                label="Moderation Status"
-                value={`${analytics.allTime.approvedCount} / ${analytics.allTime.rejectedCount}`}
-                note={`Approved vs Rejected (${analytics.allTime.pendingCount} pending)`}
+                label="Store Replies"
+                value={`${analytics.allTime.repliedCount} / ${analytics.allTime.totalReviews}`}
+                note={`${analytics.allTime.unrepliedCount} awaiting store reply`}
                 Icon={CheckCircle2}
               />
               <MetricCard
                 label="Verified vs Non-Verified"
                 value={`${analytics.allTime.verifiedCount} / ${analytics.allTime.nonVerifiedCount}`}
-                note="Delivered verified purchases vs non-verified"
+                note="Delivered verified purchases vs legacy entries"
                 Icon={ShieldCheck}
               />
             </div>
@@ -310,7 +310,7 @@ export default function AdminReviewAnalyticsClient() {
                       <div
                         key={entry.date}
                         className="flex h-full min-w-6 flex-col items-center justify-end gap-2"
-                        title={`${formatDay(entry.date)}: ${count} total (${entry.approved} approved, ${entry.pending} pending, ${entry.rejected} rejected)`}
+                        title={`${formatDay(entry.date)}: ${count} published (${entry.replied || 0} with store reply)`}
                       >
                         <div
                           className={`w-full max-w-8 rounded-t-md transition-[height] duration-300 ${
@@ -331,29 +331,26 @@ export default function AdminReviewAnalyticsClient() {
                 </div>
               )}
 
-              {/* Range Status Breakdown Pills */}
+              {/* Range Summary Pills */}
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                 <Badge variant="success" size="xs">
-                  Approved: {analytics.range.approvedCount}
+                  Published: {analytics.range.totalReviews}
                 </Badge>
-                <Badge variant="warning" size="xs">
-                  Pending: {analytics.range.pendingCount}
-                </Badge>
-                <Badge variant="danger" size="xs">
-                  Rejected: {analytics.range.rejectedCount}
+                <Badge variant="olive" size="xs">
+                  Replied: {analytics.range.repliedCount || 0}
                 </Badge>
               </div>
             </Card>
 
-            {/* All-Time Star Distribution & Moderation Breakdown */}
+            {/* All-Time Star Distribution & Reply Breakdown */}
             <Card padding="md" className="space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-[#292D22] font-heading">
-                    Approved Star Distribution
+                    Published Star Distribution
                   </h2>
                   <p className="mt-1 text-xs text-[#77796D]">
-                    Breakdown across {analytics.allTime.approvedCount} published reviews (All-Time)
+                    Breakdown across {analytics.allTime.publishedCount} published reviews (All-Time)
                   </p>
                 </div>
                 <Badge variant="neutral" size="xs">
@@ -382,46 +379,46 @@ export default function AdminReviewAnalyticsClient() {
 
               <div className="pt-3 border-t border-[#EAE6D8] grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-xl bg-[#F7F5EC]/70 p-2.5">
-                  <p className="text-[11px] text-[#77796D]">Approved</p>
+                  <p className="text-[11px] text-[#77796D]">Published</p>
                   <p className="text-base font-bold text-emerald-700">
-                    {analytics.allTime.approvedCount}
+                    {analytics.allTime.publishedCount}
                   </p>
                 </div>
                 <div className="rounded-xl bg-[#F7F5EC]/70 p-2.5">
-                  <p className="text-[11px] text-[#77796D]">Pending</p>
+                  <p className="text-[11px] text-[#77796D]">Replied</p>
+                  <p className="text-base font-bold text-[#606B45]">
+                    {analytics.allTime.repliedCount}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#F7F5EC]/70 p-2.5">
+                  <p className="text-[11px] text-[#77796D]">Awaiting Reply</p>
                   <p className="text-base font-bold text-amber-700">
-                    {analytics.allTime.pendingCount}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[#F7F5EC]/70 p-2.5">
-                  <p className="text-[11px] text-[#77796D]">Rejected</p>
-                  <p className="text-base font-bold text-red-700">
-                    {analytics.allTime.rejectedCount}
+                    {analytics.allTime.unrepliedCount}
                   </p>
                 </div>
               </div>
             </Card>
           </div>
 
-          {/* Section 3: Product Leaderboards (All-Time Approved Reviews) */}
+          {/* Section 3: Product Leaderboards (All-Time Published Reviews) */}
           <div className="grid gap-5 lg:grid-cols-3">
             <ProductLeaderboardCard
               title="Most-Reviewed Products"
-              subtitle="Top products by approved review volume"
+              subtitle="Top products by published review volume"
               items={analytics.leaderboards.mostReviewedProducts}
-              emptyText="Approved reviews will populate top reviewed products."
+              emptyText="Published reviews will populate top reviewed products."
             />
             <ProductLeaderboardCard
               title="Highest-Rated Products"
               subtitle="Top customer satisfaction averages"
               items={analytics.leaderboards.highestRatedProducts}
-              emptyText="Approved reviews will rank highest-rated products."
+              emptyText="Published reviews will rank highest-rated products."
             />
             <ProductLeaderboardCard
               title="Lowest-Rated Products"
               subtitle="Products needing quality or fit attention"
               items={analytics.leaderboards.lowestRatedProducts}
-              emptyText="Approved reviews will surface lower-rated products."
+              emptyText="Published reviews will surface lower-rated products."
             />
           </div>
         </div>

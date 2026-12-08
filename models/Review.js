@@ -1,12 +1,40 @@
 import mongoose from "mongoose";
 
 export const REVIEW_STATUS = Object.freeze({
-  PENDING: "pending",
-  APPROVED: "approved",
-  REJECTED: "rejected",
+  PUBLISHED: "published",
 });
 
+export const PUBLISHED_REVIEW_STATUSES = Object.freeze([
+  "published",
+  "approved",
+]);
+
 export const MAX_REVIEW_IMAGES = 5;
+
+const AdminReplySchema = new mongoose.Schema(
+  {
+    message: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: [1000, "Store reply cannot exceed 1000 characters"],
+    },
+    repliedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    repliedAt: {
+      type: Date,
+      default: null,
+    },
+    updatedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false },
+);
 
 const ReviewImageSchema = new mongoose.Schema(
   {
@@ -85,10 +113,10 @@ const ReviewSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: {
-        values: Object.values(REVIEW_STATUS),
+        values: PUBLISHED_REVIEW_STATUSES,
         message: "{VALUE} is not a valid review status",
       },
-      default: REVIEW_STATUS.PENDING,
+      default: REVIEW_STATUS.PUBLISHED,
       index: true,
     },
     isVerifiedPurchase: {
@@ -110,20 +138,14 @@ const ReviewSchema = new mongoose.Schema(
       default: 0,
       min: [0, "Helpful votes cannot be negative"],
     },
-    moderatedBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      default: null,
-    },
-    moderatedAt: {
-      type: Date,
-      default: null,
-    },
-    rejectionReason: {
-      type: String,
-      default: "",
-      trim: true,
-      maxlength: [500, "Rejection reason cannot exceed 500 characters"],
+    adminReply: {
+      type: AdminReplySchema,
+      default: () => ({
+        message: "",
+        repliedBy: null,
+        repliedAt: null,
+        updatedAt: null,
+      }),
     },
   },
   {
@@ -169,14 +191,20 @@ ReviewSchema.methods.toSafeObject = function () {
     status: this.status,
     isVerifiedPurchase: Boolean(this.isVerifiedPurchase),
     helpfulCount: Number(this.helpfulCount) || 0,
-    rejectionReason: this.rejectionReason || "",
-    moderatedBy: this.moderatedBy?._id
-      ? this.moderatedBy._id.toString()
-      : this.moderatedBy?.toString() || null,
-    moderatedAt:
-      this.moderatedAt instanceof Date
-        ? this.moderatedAt.toISOString()
-        : this.moderatedAt || null,
+    adminReply:
+      this.adminReply && this.adminReply.message
+        ? {
+            message: this.adminReply.message,
+            repliedAt:
+              this.adminReply.repliedAt instanceof Date
+                ? this.adminReply.repliedAt.toISOString()
+                : this.adminReply.repliedAt || null,
+            updatedAt:
+              this.adminReply.updatedAt instanceof Date
+                ? this.adminReply.updatedAt.toISOString()
+                : this.adminReply.updatedAt || null,
+          }
+        : null,
     createdAt:
       this.createdAt instanceof Date
         ? this.createdAt.toISOString()

@@ -1,7 +1,7 @@
 import {
   deleteAdminReviewController,
   getAdminReviewByIdController,
-  moderateAdminReviewController,
+  replyAdminReviewController,
 } from "@/controllers/reviews/admin-reviews.controller";
 
 export function GET(request, context) {
@@ -9,7 +9,7 @@ export function GET(request, context) {
 }
 
 export function PATCH(request, context) {
-  return moderateAdminReviewController(request, context);
+  return replyAdminReviewController(request, context);
 }
 
 export function DELETE(request, context) {

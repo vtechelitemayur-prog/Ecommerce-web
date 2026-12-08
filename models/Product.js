@@ -149,6 +149,18 @@ const ProductSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
+    isBestSeller: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    // Global merchandising position. Lower values appear first in the
+    // customer-facing listing. Managed only by the admin reorder endpoint;
+    // new products are appended to the end.
+    sortOrder: {
+      type: Number,
+      index: true,
+    },
     rating: {
       type: Number,
       default: 0,
@@ -189,6 +201,7 @@ ProductSchema.virtual("image").get(function () {
 ProductSchema.index({ status: 1, category: 1, price: 1 });
 ProductSchema.index({ status: 1, isFeatured: 1, createdAt: -1 });
 ProductSchema.index({ status: 1, isNewArrival: 1, createdAt: -1 });
+ProductSchema.index({ status: 1, sortOrder: 1, createdAt: -1 });
 ProductSchema.index({ name: "text", description: "text", brand: "text" });
 
 // Helper to generate a clean URL-friendly slug
@@ -267,6 +280,8 @@ ProductSchema.methods.toSafeObject = function () {
     status: this.status,
     isFeatured: this.isFeatured,
     isNewArrival: this.isNewArrival,
+    isBestSeller: this.isBestSeller,
+    sortOrder: this.sortOrder ?? null,
     rating: Number(this.rating) || 0,
     numReviews: Number(this.numReviews ?? this.reviews) || 0,
     reviews: Number(this.numReviews ?? this.reviews) || 0,

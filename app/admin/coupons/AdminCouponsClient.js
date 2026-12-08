@@ -930,7 +930,7 @@ export default function AdminCouponsClient() {
   const canCreate = hasPermission("coupons.create");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         variant="admin"
         title="Coupon Management"

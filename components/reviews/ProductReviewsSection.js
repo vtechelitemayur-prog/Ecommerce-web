@@ -5,22 +5,19 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   CheckCircle2,
-  Clock,
   Edit3,
   MessageSquare,
   ShieldCheck,
+  Store,
   ThumbsUp,
   Trash2,
-  XCircle,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import {
-  Alert,
   Avatar,
   Badge,
   Button,
-  Card,
   FilterSelect,
   Modal,
   Pagination,
@@ -38,24 +35,6 @@ const SORT_OPTIONS = [
   { value: "lowest", label: "Lowest Rating" },
   { value: "helpful", label: "Most Helpful" },
 ];
-
-const STATUS_META = {
-  pending: {
-    label: "Pending Review",
-    variant: "warning",
-    icon: Clock,
-  },
-  approved: {
-    label: "Published",
-    variant: "success",
-    icon: CheckCircle2,
-  },
-  rejected: {
-    label: "Not Approved",
-    variant: "danger",
-    icon: XCircle,
-  },
-};
 
 export default function ProductReviewsSection({ product, onSummaryChange }) {
   const { user, isAuthenticated, isLoading: authLoading, authFetch } = useAuth();
@@ -87,6 +66,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
   });
   const [viewer, setViewer] = useState({
     isVerifiedPurchaser: false,
+    canReview: false,
     myReview: null,
   });
 
@@ -218,51 +198,29 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
   };
 
   const ownReview = viewer?.myReview;
-  const ownStatusMeta = ownReview ? STATUS_META[ownReview.status] : null;
+  const ownReviewIsVisible = reviews.some((review) => review.isOwner);
   const loginRedirectUrl = `/login?redirect=${encodeURIComponent(
     `/products/${product.slug || productId}#customer-reviews`,
   )}`;
 
   return (
-    <section id="customer-reviews" className="mt-12 sm:mt-16 scroll-mt-24">
-      <Card radius="xl" padding="lg" className="shadow-sm space-y-8">
+    <section
+      id="customer-reviews"
+      className="mt-12 space-y-6 scroll-mt-24 text-[#252820] sm:mt-16"
+    >
         {/* Section Heading */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#EAE6D8] pb-5">
+        <div className="flex flex-col justify-between gap-3 border-b border-[#EAE6D8] pb-4 sm:flex-row sm:items-center">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-widest text-[#606B45]">
-              Customer Feedback
-            </span>
-            <h2 className="text-xl sm:text-2xl font-semibold text-[#292D22] font-heading mt-0.5">
               Reviews & Ratings
+            </span>
+            <h2 className="mt-0.5 font-heading text-xl font-semibold text-[#252820] sm:text-2xl">
+              Customer Reviews
             </h2>
           </div>
 
           {isAuthenticated ? (
-            ownReview ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditingReview(ownReview);
-                    setFormOpen(true);
-                  }}
-                  leftIcon={<Edit3 className="w-3.5 h-3.5" />}
-                >
-                  Edit Your Review
-                </Button>
-                <Button
-                  type="button"
-                  variant="danger-outline"
-                  size="sm"
-                  onClick={() => setDeleteTarget(ownReview)}
-                  leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                >
-                  Delete
-                </Button>
-              </div>
-            ) : (
+            ownReview ? null : viewer?.canReview ? (
               <Button
                 type="button"
                 size="sm"
@@ -274,6 +232,18 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
               >
                 Write a Review
               </Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#777777]">
+                <span>Delivered purchase required to review</span>
+                <Button
+                  href="/orders"
+                  variant="outline"
+                  size="xs"
+                  className="!rounded-full"
+                >
+                  My Orders
+                </Button>
+              </div>
             )
           ) : (
             <Button
@@ -287,47 +257,58 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
           )}
         </div>
 
-        {/* Own Review Status Banner */}
-        {isAuthenticated && ownReview && ownReview.status !== "approved" && (
-          <Alert
-            variant={ownReview.status === "rejected" ? "error" : "warning"}
-            title={
-              ownReview.status === "rejected"
-                ? "Your review was not approved"
-                : "Your review is pending moderation"
-            }
-          >
-            <p>
-              <strong>{ownReview.title}</strong> ({ownReview.rating}★)
-              {ownReview.status === "rejected" && ownReview.rejectionReason
-                ? ` — Reason: ${ownReview.rejectionReason}`
-                : " — It will appear publicly once approved by an administrator."}
-            </p>
-          </Alert>
+        {isAuthenticated && ownReview && !ownReviewIsVisible && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6D8] pb-4 text-xs">
+            <span className="font-medium text-[#55584D]">
+              Your review has been received.
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-[#737B4C]"
+                onClick={() => {
+                  setEditingReview(ownReview);
+                  setFormOpen(true);
+                }}
+                leftIcon={<Edit3 className="h-3 w-3" />}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-red-600 hover:bg-red-50"
+                onClick={() => setDeleteTarget(ownReview)}
+                leftIcon={<Trash2 className="h-3 w-3" />}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
         )}
 
-        {/* Amazon / Flipkart-style Two-Column Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Rating Summary & Star Breakdown */}
-          <div className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
-            <div className="p-5 rounded-2xl bg-[#F7F5EC]/80 border border-[#EAE6D8] space-y-4">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+          <div className="border-b border-[#EAE6D8] pb-5 lg:col-span-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-6">
+            <div className="space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-heading text-4xl font-bold text-[#292D22]">
+                    <span className="font-heading text-3xl font-semibold text-[#252820] sm:text-4xl">
                       {summary.averageRating.toFixed(1)}
                     </span>
-                    <span className="text-xs text-[#77796D]">/ 5</span>
+                    <span className="text-xs text-[#777777]">out of 5</span>
                   </div>
-                  <div className="mt-1">
-                    <StarRating value={summary.averageRating} size="md" />
+                  <div className="mt-1.5">
+                    <StarRating value={summary.averageRating} size="sm" color="gold" />
                   </div>
-                  <p className="text-xs text-[#77796D] mt-1.5">
-                    Based on{" "}
+                  <p className="mt-1.5 text-xs text-[#777777]">
                     <strong className="text-[#292D22]">
                       {summary.totalReviews}
                     </strong>{" "}
-                    approved review{summary.totalReviews === 1 ? "" : "s"}
+                    published review{summary.totalReviews === 1 ? "" : "s"}
                   </p>
                 </div>
 
@@ -336,6 +317,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                     type="button"
                     variant="outline"
                     size="xs"
+                    className="!rounded-full"
                     onClick={() => {
                       setStarFilter(null);
                       setPage(1);
@@ -346,27 +328,27 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                 )}
               </div>
 
-              {/* 5 to 1 Distribution Bars */}
-              <div className="space-y-2.5 pt-2 border-t border-[#EAE6D8]">
+              <div className="space-y-1.5 border-t border-[#EAE6D8] pt-3">
                 {summary.distribution.map((row) => {
                   const selected = starFilter === row.stars;
                   return (
                     <button
                       key={row.stars}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => {
                         setStarFilter((curr) =>
                           curr === row.stars ? null : row.stars,
                         );
                         setPage(1);
                       }}
-                      className={`w-full flex items-center gap-2.5 text-xs rounded-lg px-1.5 py-1 transition-colors cursor-pointer ${
+                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded px-1.5 py-1 text-xs transition-colors ${
                         selected
-                          ? "bg-white ring-1 ring-[#606B45]"
-                          : "hover:bg-white/70"
+                          ? "bg-[#F8F7F2] text-[#737B4C]"
+                          : "hover:bg-[#F8F7F2]"
                       }`}
                     >
-                      <span className="w-9 text-left font-medium text-[#292D22] shrink-0">
+                      <span className="w-9 shrink-0 text-left font-medium text-[#252820]">
                         {row.stars} ★
                       </span>
                       <Progress
@@ -375,53 +357,38 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                         label={`${row.stars} star reviews`}
                         className="flex-1 h-2"
                       />
-                      <span className="w-12 text-right text-[11px] text-[#77796D] shrink-0">
+                      <span className="w-12 shrink-0 text-right text-[11px] text-[#777777]">
                         {row.percentage}% ({row.count})
                       </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-
-            {isAuthenticated && (
-              <div className="p-4 rounded-2xl border border-[#EAE6D8] bg-white text-xs text-[#77796D] space-y-1.5">
-                <div className="flex items-center gap-1.5 font-semibold text-[#292D22]">
-                  <ShieldCheck className="w-4 h-4 text-[#606B45]" />
+              {isAuthenticated && (
+                <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-[#777777]">
+                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#737B4C]" />
                   <span>
-                    {viewer.isVerifiedPurchaser
-                      ? "Verified Buyer Eligible"
-                      : ownReview?.isVerifiedPurchase
-                        ? "Verified Purchase Confirmed"
-                        : "Purchase Verification"}
+                    {viewer.isVerifiedPurchaser || ownReview?.isVerifiedPurchase
+                      ? "Your delivered order qualifies you to review this item with a Verified Purchase badge."
+                      : "Reviews are unlocked automatically after an order containing this item is delivered."}
                   </span>
-                </div>
-                <p className="leading-relaxed">
-                  {viewer.isVerifiedPurchaser || ownReview?.isVerifiedPurchase
-                    ? "Your delivered order qualifies your review for the Verified Purchase badge."
-                    : "Customers with a delivered order for this item automatically receive a Verified Purchase badge."}
                 </p>
-                {ownReview && ownStatusMeta && (
-                  <div className="pt-1 flex items-center gap-2">
-                    <span>Your review:</span>
-                    <Badge variant={ownStatusMeta.variant} size="xs">
-                      {ownStatusMeta.label}
-                    </Badge>
-                  </div>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {/* Right Column: Controls & Reviews Feed */}
-          <div className="lg:col-span-8 space-y-5">
-            {/* Filter & Sort Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EAE6D8]">
+          <div className="space-y-4 lg:col-span-8">
+            <div className="flex flex-col justify-between gap-3 border-b border-[#EAE6D8] pb-4 sm:flex-row sm:items-center">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   size="xs"
-                  variant={starFilter === null ? "primary" : "outline"}
+                  variant="outline"
+                  className={`!h-7 !rounded-full !px-3 !text-[11px] ${
+                    starFilter === null
+                      ? "!border-[#737B4C] !bg-[#737B4C] !text-white"
+                      : ""
+                  }`}
                   onClick={() => {
                     setStarFilter(null);
                     setPage(1);
@@ -434,7 +401,12 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                     key={star}
                     type="button"
                     size="xs"
-                    variant={starFilter === star ? "primary" : "outline"}
+                    variant="outline"
+                    className={`!h-7 !rounded-full !px-3 !text-[11px] ${
+                      starFilter === star
+                        ? "!border-[#737B4C] !bg-[#737B4C] !text-white"
+                        : ""
+                    }`}
                     onClick={() => {
                       setStarFilter((curr) => (curr === star ? null : star));
                       setPage(1);
@@ -460,9 +432,13 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
             </div>
 
             {loading && reviews.length === 0 ? (
-              <div className="space-y-4">
+              <div className="divide-y divide-[#EAE6D8] border-y border-[#EAE6D8]">
                 {Array.from({ length: 3 }).map((_, idx) => (
-                  <Skeleton key={idx} className="h-32 w-full rounded-2xl" />
+                  <div key={idx} className="space-y-3 py-5">
+                    <Skeleton className="h-9 w-40 rounded-full" />
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-full" />
+                  </div>
                 ))}
               </div>
             ) : error ? (
@@ -507,10 +483,11 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
               />
             ) : (
               <div
-                className={`space-y-4 transition-opacity duration-150 ${
+                className={`transition-opacity duration-150 ${
                   loading ? "opacity-60 pointer-events-none" : ""
                 }`}
               >
+                <div className="divide-y divide-[#EAE6D8] border-y border-[#EAE6D8]">
                 {reviews.map((review) => {
                   const formattedDate = review.createdAt
                     ? new Date(review.createdAt).toLocaleDateString("en-US", {
@@ -523,10 +500,10 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                   return (
                     <article
                       key={review.id}
-                      className="rounded-2xl border border-[#EAE6D8] bg-[#FAF9F5]/60 p-4 sm:p-5 space-y-3"
+                      className="space-y-3 py-5 sm:py-6"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
                           <Avatar
                             name={review.customerName}
                             size="sm"
@@ -534,7 +511,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                           />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-[#292D22] truncate">
+                              <span className="truncate text-sm font-semibold text-[#252820]">
                                 {review.customerName}
                               </span>
                               {review.isVerifiedPurchase && (
@@ -547,26 +524,21 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                                 </Badge>
                               )}
                               {review.isOwner && (
-                                <Badge variant="olive" size="xs">
+                                <Badge variant="subtle" size="xs">
                                   Your Review
                                 </Badge>
                               )}
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <StarRating value={review.rating} size="xs" />
-                              <span className="text-[11px] text-[#77796D]">
-                                {formattedDate}
-                              </span>
                             </div>
                           </div>
                         </div>
 
                         {review.isOwner && (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-0.5">
                             <Button
                               type="button"
                               variant="ghost"
                               size="xs"
+                              className="!px-2 text-[#737B4C]"
                               onClick={() => {
                                 setEditingReview(review);
                                 setFormOpen(true);
@@ -579,7 +551,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                               type="button"
                               variant="ghost"
                               size="xs"
-                              className="text-red-600 hover:bg-red-50"
+                              className="!px-2 text-red-600 hover:bg-red-50"
                               onClick={() => setDeleteTarget(review)}
                               leftIcon={<Trash2 className="w-3 h-3" />}
                             >
@@ -590,22 +562,33 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                       </div>
 
                       <div>
-                        <h4 className="text-sm font-semibold text-[#292D22]">
+                        <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <StarRating
+                            value={review.rating}
+                            size="xs"
+                            color="gold"
+                          />
+                          <span className="text-[11px] text-[#777777]">
+                            {formattedDate}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-semibold text-[#252820]">
                           {review.title}
                         </h4>
-                        <p className="mt-1 text-xs sm:text-sm text-[#4A4E40] leading-relaxed whitespace-pre-line">
+                        <p className="mt-1 text-xs leading-relaxed text-[#4A4E40] whitespace-pre-line sm:text-sm">
                           {review.description}
                         </p>
                       </div>
 
-                      {Array.isArray(review.images) && review.images.length > 0 && (
+                      {Array.isArray(review.images) &&
+                        review.images.length > 0 && (
                         <div className="flex flex-wrap gap-2 pt-1">
                           {review.images.map((img, idx) => (
                             <button
                               key={`${img.publicId || img.url}-${idx}`}
                               type="button"
                               onClick={() => setLightboxImage(img)}
-                              className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-[#EAE6D8] bg-white hover:border-[#606B45] transition-colors cursor-pointer"
+                              className="relative h-16 w-16 cursor-pointer overflow-hidden rounded-lg border border-[#EAE6D8] bg-white transition-colors hover:border-[#737B4C] sm:h-20 sm:w-20"
                               aria-label={`View review image ${idx + 1}`}
                             >
                               <Image
@@ -620,7 +603,35 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                         </div>
                       )}
 
-                      <div className="pt-2 border-t border-[#EAE6D8]/70 flex items-center justify-between gap-3">
+                      {review.adminReply?.message && (
+                        <div className="ml-10 space-y-1.5 border-l-2 border-[#DDE2D0] py-1 pl-3 sm:ml-12 sm:pl-4">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#414B30]">
+                              <Store className="h-3.5 w-3.5 text-[#737B4C]" />
+                              Response from Mayur Poshak
+                            </span>
+                            {(review.adminReply.updatedAt ||
+                              review.adminReply.repliedAt) && (
+                              <span className="text-[11px] text-[#777777]">
+                                {new Date(
+                                  review.adminReply.updatedAt ||
+                                    review.adminReply.repliedAt,
+                                ).toLocaleDateString("en-US", {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                })}
+                                {review.adminReply.updatedAt ? " (Edited)" : ""}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs leading-relaxed text-[#4A4E40] whitespace-pre-line sm:text-sm">
+                            {review.adminReply.message}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3 pt-1">
                         <Button
                           type="button"
                           variant={review.hasVotedByMe ? "subtle" : "outline"}
@@ -631,7 +642,9 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                           leftIcon={
                             <ThumbsUp
                               className={`w-3 h-3 ${
-                                review.hasVotedByMe ? "fill-[#606B45] text-[#606B45]" : ""
+                                review.hasVotedByMe
+                                  ? "fill-[#737B4C] text-[#737B4C]"
+                                  : ""
                               }`}
                             />
                           }
@@ -652,6 +665,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                     </article>
                   );
                 })}
+                </div>
 
                 {pagination.totalPages > 1 && (
                   <Pagination
@@ -662,14 +676,13 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
                     itemLabel="reviews"
                     disabled={loading}
                     onPageChange={setPage}
-                    className="rounded-2xl border border-[#EAE6D8]"
+                    className="mt-4"
                   />
                 )}
               </div>
             )}
           </div>
         </div>
-      </Card>
 
       {/* Write / Edit Review Modal */}
       <ReviewFormModal
@@ -682,6 +695,7 @@ export default function ProductReviewsSection({ product, onSummaryChange }) {
         productName={product.name}
         existingReview={editingReview}
         onSuccess={() => {
+          setEditingReview(null);
           setPage(1);
           fetchReviews();
         }}

@@ -12,6 +12,7 @@
   } from "@/services/orders/orders.service";
   import { createStripeCheckoutSession } from "@/services/orders/stripe.service";
   import { reserveCoupon, releaseCouponReservation } from "@/services/coupons/coupon.service";
+  import { enrichCustomerOrdersWithReviews } from "@/services/reviews/reviews.service";
 
   /**
    * POST /api/orders/checkout
@@ -163,7 +164,11 @@
       const status = searchParams.get("status") || undefined;
 
       const data = await getCustomerOrders(authResult.user.id, { page, limit, status });
-      return jsonSuccess(data);
+      const enrichedOrders = await enrichCustomerOrdersWithReviews(
+        data.orders,
+        authResult.user.id,
+      );
+      return jsonSuccess({ ...data, orders: enrichedOrders });
     } catch (error) {
       console.error("[List Customer Orders Error]:", error);
       return jsonError(error.message || "Failed to retrieve orders", 500);
@@ -199,7 +204,16 @@
         return jsonError("You are not authorized to view this order", 403);
       }
 
-      return jsonSuccess({ order: order.toSafeObject() });
+      const safeOrder = order.toSafeObject();
+      if (isOwner) {
+        const [enrichedOrder] = await enrichCustomerOrdersWithReviews(
+          [safeOrder],
+          authResult.user.id,
+        );
+        return jsonSuccess({ order: enrichedOrder });
+      }
+
+      return jsonSuccess({ order: safeOrder });
     } catch (error) {
       console.error("[Get Customer Order Error]:", error);
       return jsonError(error.message || "Failed to retrieve order", 500);

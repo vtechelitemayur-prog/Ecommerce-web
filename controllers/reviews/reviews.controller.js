@@ -95,16 +95,18 @@ export async function createProductReviewController(request, context) {
       return jsonError(validationError, 400);
     }
 
-    const review = await createCustomerReview({
+    const result = await createCustomerReview({
       userId: authResult.user.id,
       productIdentifier: id,
       payload: body,
     });
 
+    revalidateProductPages(result.productId, result.productSlug);
+
     return jsonSuccess(
       {
-        message: "Your review has been submitted and is awaiting moderation.",
-        review,
+        message: "Thank you! Your review has been published.",
+        review: result.review,
       },
       201,
     );
@@ -128,13 +130,11 @@ export async function getMyReviewsController(request) {
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "10", 10) || 10));
-    const status = searchParams.get("status")?.trim() || "all";
 
     const result = await getCustomerReviews({
       userId: authResult.user.id,
       page,
       limit,
-      status,
     });
 
     return jsonSuccess(result);
@@ -168,7 +168,7 @@ export async function updateReviewController(request, context) {
     revalidateProductPages(result.productId, result.productSlug);
 
     return jsonSuccess({
-      message: "Review updated and submitted for re-approval.",
+      message: "Review updated successfully.",
       review: result.review,
     });
   } catch (error) {

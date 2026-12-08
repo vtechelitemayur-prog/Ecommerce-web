@@ -86,7 +86,7 @@ function CartContent() {
         }
       />
 
-      <Container className="py-8">
+      <Container className="py-8 sm:py-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Cart Items */}
           <div className="lg:col-span-8 space-y-4">

@@ -74,7 +74,7 @@ export default function DealsSection({ products: passedProducts }) {
   const pad = (n) => String(n).padStart(2, "0");
 
   return (
-    <Container as="section" className="py-12 sm:py-20">
+    <Container as="section" className="py-14 sm:py-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-10">
         <div>
           <Badge

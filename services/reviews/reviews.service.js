@@ -3,18 +3,25 @@ import connectDB from "@/lib/db";
 import { deleteFromCloudinary } from "@/lib/cloudinary";
 import Product from "@/models/Product";
 import Order, { ORDER_STATUS } from "@/models/Order";
-import Review, { REVIEW_STATUS } from "@/models/Review";
+import Review, {
+  PUBLISHED_REVIEW_STATUSES,
+  REVIEW_STATUS,
+} from "@/models/Review";
 import { REVIEW_IMAGE_FOLDER } from "@/validators/reviews";
 import {
   buildRatingDistribution,
   calculateAverageRatingFromRatings,
   isOrderEligibleForVerifiedReview,
+  serializePublicAdminReply,
+  serializePublicReview,
 } from "@/lib/reviews";
 
 export {
   buildRatingDistribution,
   calculateAverageRatingFromRatings,
   isOrderEligibleForVerifiedReview,
+  serializePublicAdminReply,
+  serializePublicReview,
 };
 
 function serviceError(message, status = 400) {
@@ -77,18 +84,18 @@ export function normalizeReviewImagesInput(images = []) {
 
 /**
  * Recalculates and persists a product's rating, numReviews, and reviews fields
- * strictly from approved reviews in MongoDB (no aggregation pipelines).
+ * strictly from published reviews in MongoDB (no aggregation pipelines).
  */
 export async function recalculateProductRating(productId, session = null) {
   const query = Review.find({
     product: productId,
-    status: REVIEW_STATUS.APPROVED,
+    status: { $in: PUBLISHED_REVIEW_STATUSES },
   }).select("rating");
   if (session) query.session(session);
 
-  const approvedReviews = await query.lean();
+  const publishedReviews = await query.lean();
   const { averageRating, numReviews } = calculateAverageRatingFromRatings(
-    approvedReviews.map((review) => review.rating),
+    publishedReviews.map((review) => review.rating),
   );
 
   const updatedProduct = await Product.findByIdAndUpdate(
@@ -113,7 +120,9 @@ export async function resolveProductByIdentifier(identifier) {
   await connectDB();
   const isObjectId = mongoose.Types.ObjectId.isValid(identifier);
   return Product.findOne(
-    isObjectId ? { $or: [{ _id: identifier }, { slug: identifier }] } : { slug: identifier },
+    isObjectId
+      ? { $or: [{ _id: identifier }, { slug: identifier }] }
+      : { slug: identifier },
   ).lean();
 }
 
@@ -135,7 +144,9 @@ export async function findEligibleVerifiedOrderForReview(userId, productId) {
     orderStatus: ORDER_STATUS.DELIVERED,
     "cancellation.isCancelled": { $ne: true },
   })
-    .select("user items paymentMethod paymentStatus orderStatus cancellation createdAt")
+    .select(
+      "user items paymentMethod paymentStatus orderStatus cancellation createdAt",
+    )
     .sort({ createdAt: -1 })
     .lean();
 
@@ -144,50 +155,6 @@ export async function findEligibleVerifiedOrderForReview(userId, productId) {
       isOrderEligibleForVerifiedReview(order, userId, productId),
     ) || null
   );
-}
-
-export function serializePublicReview(review, currentUserId = null) {
-  const authorId = review.user?._id
-    ? review.user._id.toString()
-    : review.user?.toString() || null;
-  const voteIds = Array.isArray(review.helpfulVotes)
-    ? review.helpfulVotes.map((id) => id.toString())
-    : [];
-  const viewerId = currentUserId ? currentUserId.toString() : null;
-
-  return {
-    id: review._id.toString(),
-    _id: review._id.toString(),
-    productId: review.product?._id
-      ? review.product._id.toString()
-      : review.product?.toString() || null,
-    rating: Number(review.rating) || 0,
-    title: review.title,
-    description: review.description,
-    images: Array.isArray(review.images)
-      ? review.images.map((img) => ({
-          url: img.url,
-          publicId: img.publicId,
-          alt: img.alt || "",
-        }))
-      : [],
-    status: review.status,
-    isVerifiedPurchase: Boolean(review.isVerifiedPurchase),
-    helpfulCount: Number(review.helpfulCount ?? voteIds.length) || 0,
-    hasVotedByMe: viewerId ? voteIds.includes(viewerId) : false,
-    isOwner: viewerId ? authorId === viewerId : false,
-    customerName: review.user?.name || "Verified Customer",
-    rejectionReason:
-      viewerId && authorId === viewerId ? review.rejectionReason || "" : undefined,
-    createdAt:
-      review.createdAt instanceof Date
-        ? review.createdAt.toISOString()
-        : review.createdAt,
-    updatedAt:
-      review.updatedAt instanceof Date
-        ? review.updatedAt.toISOString()
-        : review.updatedAt,
-  };
 }
 
 export async function getProductPublicReviews({
@@ -219,26 +186,27 @@ export async function getProductPublicReviews({
       },
       viewer: {
         isVerifiedPurchaser: false,
+        canReview: false,
         myReview: null,
       },
     };
   }
 
-  const allApprovedRatingsDocs = await Review.find({
+  const allPublishedRatingsDocs = await Review.find({
     product: product._id,
-    status: REVIEW_STATUS.APPROVED,
+    status: { $in: PUBLISHED_REVIEW_STATUSES },
   })
     .select("rating")
     .lean();
 
-  const allApprovedRatings = allApprovedRatingsDocs.map((doc) => doc.rating);
+  const allPublishedRatings = allPublishedRatingsDocs.map((doc) => doc.rating);
   const { averageRating, numReviews } =
-    calculateAverageRatingFromRatings(allApprovedRatings);
-  const distribution = buildRatingDistribution(allApprovedRatings);
+    calculateAverageRatingFromRatings(allPublishedRatings);
+  const distribution = buildRatingDistribution(allPublishedRatings);
 
   const listQuery = {
     product: product._id,
-    status: REVIEW_STATUS.APPROVED,
+    status: { $in: PUBLISHED_REVIEW_STATUSES },
   };
   if (rating && Number.isInteger(rating) && rating >= 1 && rating <= 5) {
     listQuery.rating = rating;
@@ -309,6 +277,7 @@ export async function getProductPublicReviews({
     },
     viewer: {
       isVerifiedPurchaser,
+      canReview: isVerifiedPurchaser && !myReview,
       myReview,
     },
   };
@@ -326,6 +295,17 @@ export async function createCustomerReview({
     throw serviceError("Product not found", 404);
   }
 
+  const eligibleOrder = await findEligibleVerifiedOrderForReview(
+    userId,
+    product._id,
+  );
+  if (!eligibleOrder) {
+    throw serviceError(
+      "You can only review products from a delivered order.",
+      403,
+    );
+  }
+
   const existing = await Review.findOne({
     product: product._id,
     user: userId,
@@ -337,24 +317,30 @@ export async function createCustomerReview({
     );
   }
 
-  const eligibleOrder = await findEligibleVerifiedOrderForReview(
-    userId,
-    product._id,
-  );
   const normalizedImages = normalizeReviewImagesInput(payload.images || []);
 
   let createdReview;
   try {
-    createdReview = await Review.create({
-      product: product._id,
-      user: userId,
-      order: eligibleOrder ? eligibleOrder._id : null,
-      rating: Number(payload.rating),
-      title: payload.title.trim(),
-      description: payload.description.trim(),
-      images: normalizedImages,
-      status: REVIEW_STATUS.PENDING,
-      isVerifiedPurchase: Boolean(eligibleOrder),
+    createdReview = await runWithOptionalTransaction(async (session) => {
+      const [inserted] = await Review.create(
+        [
+          {
+            product: product._id,
+            user: userId,
+            order: eligibleOrder._id,
+            rating: Number(payload.rating),
+            title: payload.title.trim(),
+            description: payload.description.trim(),
+            images: normalizedImages,
+            status: REVIEW_STATUS.PUBLISHED,
+            isVerifiedPurchase: true,
+          },
+        ],
+        session ? { session } : undefined,
+      );
+
+      await recalculateProductRating(product._id, session);
+      return inserted;
     });
   } catch (error) {
     await cleanupCloudinaryReviewImages(normalizedImages);
@@ -371,20 +357,23 @@ export async function createCustomerReview({
     .populate("user", "name")
     .lean();
 
-  return serializePublicReview(populated, userId);
+  return {
+    review: serializePublicReview(populated, userId),
+    productId: product._id.toString(),
+    productSlug: product.slug || null,
+  };
 }
 
 export async function getCustomerReviews({
   userId,
   page = 1,
   limit = 10,
-  status = "all",
 }) {
   await connectDB();
-  const query = { user: userId };
-  if (status && status !== "all" && Object.values(REVIEW_STATUS).includes(status)) {
-    query.status = status;
-  }
+  const query = {
+    user: userId,
+    status: { $in: [...PUBLISHED_REVIEW_STATUSES, "pending"] },
+  };
 
   const safeLimit = Math.min(50, Math.max(1, Number(limit) || 10));
   const total = await Review.countDocuments(query);
@@ -392,7 +381,10 @@ export async function getCustomerReviews({
   const safePage = Math.min(Math.max(1, Number(page) || 1), totalPages);
 
   const docs = await Review.find(query)
-    .populate("product", "name slug images price status rating numReviews reviews")
+    .populate(
+      "product",
+      "name slug images price status rating numReviews reviews",
+    )
     .sort({ createdAt: -1 })
     .skip((safePage - 1) * safeLimit)
     .limit(safeLimit)
@@ -411,10 +403,13 @@ export async function getCustomerReviews({
           alt: img.alt || "",
         }))
       : [],
-    status: doc.status,
+    status:
+      doc.status === "approved"
+        ? REVIEW_STATUS.PUBLISHED
+        : doc.status || REVIEW_STATUS.PUBLISHED,
     isVerifiedPurchase: Boolean(doc.isVerifiedPurchase),
     helpfulCount: Number(doc.helpfulCount) || 0,
-    rejectionReason: doc.rejectionReason || "",
+    adminReply: serializePublicAdminReply(doc.adminReply),
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()
@@ -473,9 +468,12 @@ export async function updateCustomerReview({ reviewId, userId, payload }) {
         throw serviceError("You are not authorized to edit this review", 403);
       }
 
-      const wasApproved = review.status === REVIEW_STATUS.APPROVED;
       const previousImages = Array.isArray(review.images)
-        ? review.images.map((img) => ({ url: img.url, publicId: img.publicId, alt: img.alt }))
+        ? review.images.map((img) => ({
+            url: img.url,
+            publicId: img.publicId,
+            alt: img.alt,
+          }))
         : [];
 
       if (Object.hasOwn(payload, "rating")) {
@@ -490,11 +488,13 @@ export async function updateCustomerReview({ reviewId, userId, payload }) {
       if (Object.hasOwn(payload, "images")) {
         const nextImages = normalizeReviewImagesInput(payload.images);
         const nextIds = new Set(nextImages.map((img) => img.publicId));
-        removedImages = previousImages.filter((img) => !nextIds.has(img.publicId));
+        removedImages = previousImages.filter(
+          (img) => !nextIds.has(img.publicId),
+        );
         review.images = nextImages;
       }
 
-      // Re-verify order eligibility if not yet verified (e.g., order delivered after initial review)
+      // Re-verify order eligibility if not yet verified
       if (!review.isVerifiedPurchase) {
         const eligibleOrder = await findEligibleVerifiedOrderForReview(
           userId,
@@ -506,28 +506,26 @@ export async function updateCustomerReview({ reviewId, userId, payload }) {
         }
       }
 
-      // Safe moderation policy: edited reviews return to pending for re-approval
-      review.status = REVIEW_STATUS.PENDING;
-      review.moderatedBy = null;
-      review.moderatedAt = null;
-      review.rejectionReason = "";
+      // Keep review published on customer edits and preserve existing adminReply
+      review.status = REVIEW_STATUS.PUBLISHED;
 
       await review.save(session ? { session } : undefined);
-
-      if (wasApproved) {
-        await recalculateProductRating(review.product, session);
-      }
+      await recalculateProductRating(review.product, session);
 
       return review;
     });
   } catch (error) {
     // If customer added new images that failed to save, do not delete existing ones
     if (Object.hasOwn(payload, "images")) {
-      const existingCheck = await Review.findById(reviewId).select("images").lean();
-      const persistedIds = new Set((existingCheck?.images || []).map((i) => i.publicId));
-      const newlyUploadedUnsaved = normalizeReviewImagesInput(payload.images).filter(
-        (img) => !persistedIds.has(img.publicId),
+      const existingCheck = await Review.findById(reviewId)
+        .select("images")
+        .lean();
+      const persistedIds = new Set(
+        (existingCheck?.images || []).map((i) => i.publicId),
       );
+      const newlyUploadedUnsaved = normalizeReviewImagesInput(
+        payload.images,
+      ).filter((img) => !persistedIds.has(img.publicId));
       await cleanupCloudinaryReviewImages(newlyUploadedUnsaved);
     }
     throw error;
@@ -568,14 +566,17 @@ export async function deleteCustomerReview({ reviewId, userId }) {
       throw serviceError("You are not authorized to delete this review", 403);
     }
 
-    const wasApproved = review.status === REVIEW_STATUS.APPROVED;
+    const isPublished = PUBLISHED_REVIEW_STATUSES.includes(review.status);
     const productId = review.product;
     imagesToDelete = Array.isArray(review.images) ? [...review.images] : [];
 
-    await Review.deleteOne({ _id: review._id }, session ? { session } : undefined);
+    await Review.deleteOne(
+      { _id: review._id },
+      session ? { session } : undefined,
+    );
 
     let productMeta = null;
-    if (wasApproved) {
+    if (isPublished) {
       const recalc = await recalculateProductRating(productId, session);
       productMeta = recalc.product;
     } else {
@@ -605,8 +606,8 @@ export async function toggleHelpfulVote({ reviewId, userId }) {
   if (!existing) {
     throw serviceError("Review not found", 404);
   }
-  if (existing.status !== REVIEW_STATUS.APPROVED) {
-    throw serviceError("Only approved reviews can receive helpful votes", 400);
+  if (!PUBLISHED_REVIEW_STATUSES.includes(existing.status)) {
+    throw serviceError("Only published reviews can receive helpful votes", 400);
   }
   if (existing.user.toString() === userId.toString()) {
     throw serviceError("You cannot vote on your own review", 403);
@@ -618,7 +619,7 @@ export async function toggleHelpfulVote({ reviewId, userId }) {
   const added = await Review.findOneAndUpdate(
     {
       _id: reviewId,
-      status: REVIEW_STATUS.APPROVED,
+      status: { $in: PUBLISHED_REVIEW_STATUSES },
       user: { $ne: userObjectId },
       helpfulVotes: { $ne: userObjectId },
     },
@@ -642,7 +643,7 @@ export async function toggleHelpfulVote({ reviewId, userId }) {
   const removed = await Review.findOneAndUpdate(
     {
       _id: reviewId,
-      status: REVIEW_STATUS.APPROVED,
+      status: { $in: PUBLISHED_REVIEW_STATUSES },
       helpfulVotes: userObjectId,
     },
     {
@@ -662,7 +663,10 @@ export async function toggleHelpfulVote({ reviewId, userId }) {
         : Number(removed.helpfulCount) || 0,
     );
     if (removed.helpfulCount !== count) {
-      await Review.updateOne({ _id: reviewId }, { $set: { helpfulCount: count } });
+      await Review.updateOne(
+        { _id: reviewId },
+        { $set: { helpfulCount: count } },
+      );
     }
     return { hasVoted: false, helpfulCount: count };
   }
@@ -675,4 +679,111 @@ export async function isReviewImageReferenced(publicId) {
   await connectDB();
   const exists = await Review.exists({ "images.publicId": publicId });
   return Boolean(exists);
+}
+
+/**
+ * Enriches serialized customer orders with per-product review eligibility and
+ * any existing published review authored by the customer.
+ */
+export async function enrichCustomerOrdersWithReviews(orders = [], userId) {
+  if (!Array.isArray(orders) || orders.length === 0 || !userId) {
+    return orders;
+  }
+
+  const eligibleProductIds = new Set();
+  for (const order of orders) {
+    if (
+      order?.orderStatus !== ORDER_STATUS.DELIVERED ||
+      order?.cancellation?.isCancelled === true
+    ) {
+      continue;
+    }
+    for (const item of order.items || []) {
+      const pid = item?.product?._id
+        ? item.product._id.toString()
+        : item?.product?.toString();
+      if (
+        pid &&
+        mongoose.Types.ObjectId.isValid(pid) &&
+        isOrderEligibleForVerifiedReview(order, userId, pid)
+      ) {
+        eligibleProductIds.add(pid);
+      }
+    }
+  }
+
+  if (eligibleProductIds.size === 0) {
+    return orders.map((order) => ({
+      ...order,
+      canReviewOrder: false,
+      items: (order.items || []).map((item) => ({
+        ...item,
+        canReview: false,
+        existingReview: null,
+      })),
+    }));
+  }
+
+  await connectDB();
+  const existingReviews = await Review.find({
+    user: userId,
+    product: { $in: Array.from(eligibleProductIds) },
+  })
+    .select("product rating title description images adminReply createdAt updatedAt")
+    .lean();
+
+  const reviewByProductId = new Map();
+  for (const doc of existingReviews) {
+    const pid = doc.product?.toString();
+    if (!pid) continue;
+    reviewByProductId.set(pid, {
+      id: doc._id.toString(),
+      _id: doc._id.toString(),
+      productId: pid,
+      rating: Number(doc.rating) || 0,
+      title: doc.title,
+      description: doc.description,
+      images: Array.isArray(doc.images)
+        ? doc.images.map((img) => ({
+            url: img.url,
+            publicId: img.publicId,
+            alt: img.alt || "",
+          }))
+        : [],
+      adminReply: serializePublicAdminReply(doc.adminReply),
+      createdAt:
+        doc.createdAt instanceof Date
+          ? doc.createdAt.toISOString()
+          : doc.createdAt || null,
+      updatedAt:
+        doc.updatedAt instanceof Date
+          ? doc.updatedAt.toISOString()
+          : doc.updatedAt || null,
+    });
+  }
+
+  return orders.map((order) => {
+    let canReviewOrder = false;
+    const enrichedItems = (order.items || []).map((item) => {
+      const pid = item?.product?._id
+        ? item.product._id.toString()
+        : item?.product?.toString();
+      const canReview = Boolean(
+        pid && isOrderEligibleForVerifiedReview(order, userId, pid),
+      );
+      if (canReview) canReviewOrder = true;
+
+      return {
+        ...item,
+        canReview,
+        existingReview: canReview && pid ? reviewByProductId.get(pid) || null : null,
+      };
+    });
+
+    return {
+      ...order,
+      canReviewOrder,
+      items: enrichedItems,
+    };
+  });
 }

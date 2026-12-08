@@ -42,9 +42,9 @@ export function PageHeader({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[#292D22] font-heading tracking-tight">
+            <h2 className="text-2xl sm:text-3xl font-semibold text-[#292D22] font-heading tracking-tight">
               {title}
-            </h1>
+            </h2>
             {badge}
           </div>
           {subtitle && (

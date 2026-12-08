@@ -22,7 +22,7 @@ function ProductListingContent() {
   const [searchQuery, setSearchQuery] = useState(urlSearch);
   const [selectedCategory, setSelectedCategory] = useState(urlCategory);
   const [priceRange, setPriceRange] = useState([0, 500]);
-  const [sortBy, setSortBy] = useState("featured");
+  const [sortBy, setSortBy] = useState("default");
   const [showFilters, setShowFilters] = useState(false);
   const [productList, setProductList] = useState(products);
 
@@ -117,7 +117,8 @@ function ProductListingContent() {
         result.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
         break;
       default:
-        result.sort((a, b) => ((b.isFeatured || b.featured) ? 1 : 0) - ((a.isFeatured || a.featured) ? 1 : 0));
+        // "default" preserves the admin merchandising order returned by the API.
+        break;
     }
 
     return result;
@@ -127,7 +128,7 @@ function ProductListingContent() {
     setSearchQuery("");
     setSelectedCategory("All");
     setPriceRange([0, 500]);
-    setSortBy("featured");
+    setSortBy("default");
   };
 
   const categoryTabItems = categoryOptions.map((cat) => ({ id: cat, label: cat }));
@@ -149,7 +150,7 @@ function ProductListingContent() {
         }
       />
 
-      <Container className="py-8">
+      <Container className="py-8 sm:py-10">
         {/* Search + Filter + Sort Toolbar */}
         <div className="flex flex-col sm:flex-row gap-3 mb-5">
           <SearchInput
@@ -181,7 +182,7 @@ function ProductListingContent() {
               aria-label="Sort products"
               wrapperClassName="flex-1 sm:flex-initial"
             >
-              <option value="featured">Sort: Featured</option>
+              <option value="default">Sort: Recommended</option>
               <option value="newest">Sort: Newest</option>
               <option value="price-asc">Price: Low–High</option>
               <option value="price-desc">Price: High–Low</option>
@@ -299,7 +300,7 @@ function ProductsLoadingSkeleton() {
           <Skeleton className="h-9 w-56" />
         </Container>
       </div>
-      <Container className="py-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
+      <Container className="py-8 sm:py-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
         {[...Array(8)].map((_, i) => (
           <ProductCardSkeleton key={i} />
         ))}

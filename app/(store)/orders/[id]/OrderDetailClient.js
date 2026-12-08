@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   XCircle,
   ShoppingBag,
+  MessageSquare,
+  Edit3,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -23,6 +25,8 @@ import { Alert, Badge, Button, Card, FormField, Modal, Textarea } from "@/compon
 import { Container } from "@/components/layout";
 import { ErrorState, LoadingState } from "@/components/feedback";
 import { FormActions } from "@/components/forms";
+import StarRating from "@/components/reviews/StarRating";
+import ReviewFormModal from "@/components/reviews/ReviewFormModal";
 
 const TRACKING_STEPS = [
   { key: "pending", label: "Placed", desc: "Awaiting payment" },
@@ -48,6 +52,7 @@ export default function OrderDetailClient({ params }) {
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [isCancelling, setIsCancelling] = useState(false);
+  const [reviewModalTarget, setReviewModalTarget] = useState(null);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -102,6 +107,24 @@ export default function OrderDetailClient({ params }) {
     }
   };
 
+  const handleReviewSuccess = (savedReview) => {
+    const productId = savedReview?.productId || reviewModalTarget?.productId;
+    if (!productId) return;
+
+    setOrder((prevOrder) =>
+      prevOrder
+        ? {
+            ...prevOrder,
+            items: (prevOrder.items || []).map((item) =>
+              item.product === productId && item.canReview
+                ? { ...item, existingReview: savedReview }
+                : item,
+            ),
+          }
+        : prevOrder,
+    );
+  };
+
   if (authLoading || (loading && !order)) {
     return (
       <LoadingState
@@ -150,7 +173,7 @@ export default function OrderDetailClient({ params }) {
   });
 
   return (
-    <div className="min-h-[85vh] bg-[#F7F5EC] py-10">
+    <div className="min-h-[85vh] bg-[#F7F5EC] py-8 sm:py-10">
       <Container size="md" className="space-y-6">
         {/* Navigation & Header */}
         <div className="space-y-3">
@@ -268,9 +291,9 @@ export default function OrderDetailClient({ params }) {
 
           <div className="divide-y divide-[#F7F5EC] space-y-4">
             {order.items?.map((item, idx) => (
-              <div key={idx} className="flex items-center justify-between pt-4 first:pt-0 gap-4">
+              <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between pt-4 first:pt-0 gap-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
+                  <div className="relative w-16 aspect-[4/5] rounded-2xl overflow-hidden bg-[#F7F5EC] border border-[#EAE6D8] shrink-0">
                     {item.image ? (
                       <Image
                         src={item.image}
@@ -286,9 +309,18 @@ export default function OrderDetailClient({ params }) {
                     )}
                   </div>
                   <div>
-                    <h3 className="text-xs sm:text-sm font-semibold text-[#292D22]">
-                      {item.name}
-                    </h3>
+                    {item.product ? (
+                      <Link
+                        href={`/products/${item.product}`}
+                        className="text-xs sm:text-sm font-semibold text-[#292D22] hover:text-[#606B45] transition-colors"
+                      >
+                        {item.name}
+                      </Link>
+                    ) : (
+                      <h3 className="text-xs sm:text-sm font-semibold text-[#292D22]">
+                        {item.name}
+                      </h3>
+                    )}
                     <div className="flex items-center gap-2 text-[11px] text-[#77796D] mt-0.5 flex-wrap">
                       <span>Size: {item.size}</span>
                       <span>•</span>
@@ -306,10 +338,56 @@ export default function OrderDetailClient({ params }) {
                   </div>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-xs sm:text-sm font-semibold text-[#292D22]">
-                    ${item.subtotal?.toFixed(2)}
-                  </span>
+                <div className="flex items-center justify-between sm:justify-end gap-4">
+                  {item.canReview && (
+                    <div className="flex items-center gap-2.5">
+                      {item.existingReview ? (
+                        <>
+                          <StarRating
+                            value={item.existingReview.rating}
+                            size="xs"
+                            showValue
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() =>
+                              setReviewModalTarget({
+                                productId: item.product,
+                                productName: item.name,
+                                existingReview: item.existingReview,
+                              })
+                            }
+                            leftIcon={<Edit3 className="w-3 h-3" />}
+                          >
+                            Edit Review
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="xs"
+                          onClick={() =>
+                            setReviewModalTarget({
+                              productId: item.product,
+                              productName: item.name,
+                              existingReview: null,
+                            })
+                          }
+                          leftIcon={<MessageSquare className="w-3 h-3" />}
+                        >
+                          Write a Review
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="text-right">
+                    <span className="text-xs sm:text-sm font-semibold text-[#292D22]">
+                      ${item.subtotal?.toFixed(2)}
+                    </span>
+                  </div>
                 </div>
               </div>
             ))}
@@ -455,6 +533,15 @@ export default function OrderDetailClient({ params }) {
           />
         </form>
       </Modal>
+
+      <ReviewFormModal
+        isOpen={Boolean(reviewModalTarget)}
+        onClose={() => setReviewModalTarget(null)}
+        productId={reviewModalTarget?.productId}
+        productName={reviewModalTarget?.productName}
+        existingReview={reviewModalTarget?.existingReview || null}
+        onSuccess={handleReviewSuccess}
+      />
     </div>
   );
 }

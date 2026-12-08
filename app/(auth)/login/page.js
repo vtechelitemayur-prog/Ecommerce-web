@@ -130,10 +130,10 @@ export default function LoginPage() {
               <strong className="text-[#292D22]">{user?.name}</strong>. Redirecting to store...
             </p>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Button href="/" size="sm">
+              <Button href="/" size="lg">
                 Go to Storefront
               </Button>
-              <Button href="/profile" variant="outline" size="sm">
+              <Button href="/profile" variant="outline" size="lg">
                 View Account Profile
               </Button>
             </div>

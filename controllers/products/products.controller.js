@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+import mongoose from "mongoose";
 import { slugify } from "@/models/Product";
 import {
+  applyProductOrder,
   createProduct,
   findProductByIdentifier,
   findProductBySKU,
+  queryMaxSortOrder,
   queryProductCounts,
   queryProducts,
+  queryPublicProductPoolIds,
 } from "@/services/products/products.service";
+import {
+  getProductDisplayLimit,
+  setProductDisplayLimit,
+} from "@/services/settings/settings.service";
+import { normalizeProductDisplayLimit } from "@/constants/merchandising";
 import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import { validateNewProductInput } from "@/validators/products";
@@ -92,6 +101,22 @@ export async function GET(request) {
     if (lowStock) {
       query.stock = { $gt: 0, $lte: LOW_STOCK_THRESHOLD };
       query.status = { $ne: "archived" };
+    } else if (!isAdmin) {
+      // Public storefront never shows zero-stock products.
+      query.stock = { $gt: 0 };
+    }
+
+    // Public storefront: restrict the visible set to the admin-managed pool.
+    // The pool is the first N active, in-stock products in the saved
+    // merchandising order ("all" disables the cap). Filters above are applied
+    // within this pool, so products beyond the limit never reach customers.
+    let publicPoolIds = null;
+    if (!isAdmin) {
+      const displayLimit = await getProductDisplayLimit();
+      if (displayLimit !== "all") {
+        publicPoolIds = await queryPublicProductPoolIds(displayLimit);
+        query._id = { $in: publicPoolIds };
+      }
     }
 
     // Sort mapping
@@ -120,6 +145,11 @@ export async function GET(request) {
         break;
       default:
         sort = { createdAt: -1 };
+    }
+
+    // The customer-facing default view follows the admin merchandising order.
+    if (!isAdmin && sortParam === "newest") {
+      sort = { sortOrder: 1, createdAt: -1 };
     }
 
     const [productsResult, productCounts] = await Promise.all([
@@ -162,6 +192,9 @@ export async function GET(request) {
       status: p.status || "active",
       isFeatured: !!p.isFeatured,
       isNewArrival: !!p.isNewArrival,
+      isBestSeller: !!p.isBestSeller,
+      bestseller: !!p.isBestSeller,
+      sortOrder: p.sortOrder ?? null,
       rating: p.rating !== undefined && p.rating !== null ? Number(p.rating) || 0 : 0,
       numReviews: Number(p.numReviews ?? p.reviews) || 0,
       reviews: Number(p.numReviews ?? p.reviews) || 0,
@@ -235,6 +268,7 @@ export async function POST(request) {
       status,
       isFeatured,
       isNewArrival,
+      isBestSeller,
       tags,
     } = body;
 
@@ -288,6 +322,9 @@ export async function POST(request) {
       }
     }
 
+    // New products are appended to the end of the merchandising order.
+    const nextSortOrder = (await queryMaxSortOrder()) + 1;
+
     const newProduct = await createProduct({
       name: name.trim(),
       slug: generatedSlug,
@@ -311,6 +348,8 @@ export async function POST(request) {
       status: status || "active",
       isFeatured: !!isFeatured,
       isNewArrival: !!isNewArrival,
+      isBestSeller: !!isBestSeller,
+      sortOrder: nextSortOrder,
       tags: Array.isArray(tags) ? tags.map((t) => t.trim()).filter(Boolean) : [],
     });
 
@@ -342,5 +381,123 @@ export async function POST(request) {
     }
 
     return jsonError(error.message || "Failed to create product", 500);
+  }
+}
+
+/**
+ * PUT /api/products/reorder
+ * Protected: Admin only. Persists the full customer-facing product order.
+ * Body: { orderedIds: [productId, ...] } — the array index becomes the product
+ * merchandising position (0 = first).
+ */
+export async function reorderProducts(request) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+    if (!hasPermission(authResult.user, "products.edit")) {
+      return jsonError("Forbidden: Product editing permission required.", 403);
+    }
+
+    const body = await request.json().catch(() => null);
+    const orderedIds = Array.isArray(body?.orderedIds) ? body.orderedIds : null;
+    if (!orderedIds || orderedIds.length === 0) {
+      return jsonError("An ordered list of product IDs is required", 400);
+    }
+    if (
+      orderedIds.some(
+        (id) => typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id),
+      )
+    ) {
+      return jsonError("All product IDs must be valid", 400);
+    }
+
+    const result = await applyProductOrder(orderedIds);
+
+    try {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath("/admin/products");
+    } catch (revalErr) {
+      console.warn("Revalidation warning on product reorder:", revalErr);
+    }
+
+    return jsonSuccess({
+      message: "Product order updated successfully",
+      updated: result?.modifiedCount ?? orderedIds.length,
+    });
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Reorder Products API Error]:", error);
+    return jsonError("Failed to update product order", 500);
+  }
+}
+
+/**
+ * GET /api/products/merchandising
+ * Protected: Admin only. Returns the storefront merchandising settings.
+ */
+export async function getMerchandisingSettings(request) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+    if (!hasPermission(authResult.user, "products.view")) {
+      return jsonError("Forbidden: Product viewing permission required.", 403);
+    }
+
+    const productDisplayLimit = await getProductDisplayLimit();
+    return jsonSuccess({ settings: { productDisplayLimit } });
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Get Merchandising Settings API Error]:", error);
+    return jsonError("Failed to load merchandising settings", 500);
+  }
+}
+
+/**
+ * PUT /api/products/merchandising
+ * Protected: Admin only. Saves the customer-facing product display limit.
+ * Body: { productDisplayLimit: 10 | 20 | 30 | 50 | "all" }
+ */
+export async function updateMerchandisingSettings(request) {
+  try {
+    const authResult = await authenticateRequest(request);
+    if (!authResult.authenticated) {
+      return jsonError(authResult.error, authResult.status);
+    }
+    if (!hasPermission(authResult.user, "products.edit")) {
+      return jsonError("Forbidden: Product editing permission required.", 403);
+    }
+
+    const body = await request.json().catch(() => null);
+    const normalized = normalizeProductDisplayLimit(body?.productDisplayLimit);
+    if (normalized === null) {
+      return jsonError(
+        "Display limit must be Top 10, 20, 30, 50, or All Products",
+        400,
+      );
+    }
+
+    const saved = await setProductDisplayLimit(normalized);
+
+    try {
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath("/admin/products");
+    } catch (revalErr) {
+      console.warn("Revalidation warning on display limit update:", revalErr);
+    }
+
+    return jsonSuccess({
+      message: "Storefront display limit updated",
+      settings: { productDisplayLimit: saved },
+    });
+  } catch (error) {
+    if (error?.digest === "NEXT_PRERENDER_INTERRUPTED") throw error;
+    console.error("[Update Merchandising Settings API Error]:", error);
+    return jsonError("Failed to update merchandising settings", 500);
   }
 }

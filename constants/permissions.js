@@ -71,7 +71,7 @@ export const PERMISSION_GROUPS = Object.freeze([
     label: "Review Management",
     permissions: [
       { key: "reviews.view", label: "View reviews and analytics" },
-      { key: "reviews.moderate", label: "Approve, reject, and restore reviews" },
+      { key: "reviews.reply", label: "Reply to customer reviews" },
       { key: "reviews.delete", label: "Delete reviews" },
     ],
   },

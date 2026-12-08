@@ -160,7 +160,7 @@ export function FilterSelect({
         onClick={() => (open ? setOpen(false) : openListbox())}
         onKeyDown={handleKeyDown}
         className={cn(
-          "flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-[#EAE6D8] bg-white px-3 text-left text-xs font-medium text-[#292D22]",
+          "flex h-10.5 w-full items-center justify-between gap-2 rounded-xl border border-[#EAE6D8] bg-white px-3.5 text-left text-xs font-medium text-[#292D22]",
           "transition-colors hover:border-[#858E69] focus-visible:border-[#606B45] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#606B45]/12",
           "disabled:cursor-not-allowed disabled:opacity-60",
           open && "border-[#606B45] ring-3 ring-[#606B45]/12",

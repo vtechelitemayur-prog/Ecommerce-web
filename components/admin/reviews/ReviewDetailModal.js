@@ -5,15 +5,16 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   CheckCircle2,
+  Edit3,
   ExternalLink,
   Mail,
+  MessageSquarePlus,
   Package,
-  RotateCcw,
   ShoppingBag,
+  Store,
   ThumbsUp,
   Trash2,
   UserRound,
-  XCircle,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -23,7 +24,6 @@ import {
   getPaymentStatusMeta,
 } from "@/lib/order-status";
 import {
-  Alert,
   Badge,
   Button,
   FormField,
@@ -33,39 +33,35 @@ import {
 } from "@/components/ui";
 import StarRating from "@/components/reviews/StarRating";
 
-const REVIEW_STATUS_BADGE = {
-  pending: { label: "Pending", variant: "warning" },
-  approved: { label: "Approved", variant: "success" },
-  rejected: { label: "Rejected", variant: "danger" },
-};
-
 export default function ReviewDetailModal({
   review: initialReview,
   isOpen,
   onClose,
-  canModerate = false,
+  canReply = false,
   canDelete = false,
-  onModerate,
+  initialReplying = false,
+  onSaveReply,
+  onDeleteReply,
   onRequestDelete,
-  moderating = false,
+  savingReply = false,
 }) {
   const { authFetch } = useAuth();
   const authFetchRef = useRef(authFetch);
   authFetchRef.current = authFetch;
   const [review, setReview] = useState(initialReview);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [rejectingMode, setRejectingMode] = useState(false);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [reasonError, setReasonError] = useState("");
+  const [replyMode, setReplyMode] = useState(false);
+  const [replyMessage, setReplyMessage] = useState("");
+  const [replyError, setReplyError] = useState("");
   const [activeImage, setActiveImage] = useState(null);
 
   useEffect(() => {
     setReview(initialReview);
-    setRejectingMode(false);
-    setRejectionReason(initialReview?.rejectionReason || "");
-    setReasonError("");
+    setReplyMode(Boolean(isOpen && initialReplying && canReply));
+    setReplyMessage(initialReview?.adminReply?.message || "");
+    setReplyError("");
     setActiveImage(null);
-  }, [initialReview, isOpen]);
+  }, [initialReview, isOpen, initialReplying, canReply]);
 
   useEffect(() => {
     if (!isOpen || !initialReview?.id) return undefined;
@@ -91,8 +87,6 @@ export default function ReviewDetailModal({
 
   if (!review) return null;
 
-  const statusMeta =
-    REVIEW_STATUS_BADGE[review.status] || REVIEW_STATUS_BADGE.pending;
   const orderStatusMeta = review.order
     ? getOrderStatusMeta(review.order.orderStatus)
     : null;
@@ -100,33 +94,48 @@ export default function ReviewDetailModal({
     ? getPaymentStatusMeta(review.order.paymentStatus)
     : null;
 
-  const submitReject = async () => {
-    const trimmed = rejectionReason.trim();
-    if (trimmed.length < 3) {
-      setReasonError("Please enter a rejection reason (at least 3 characters).");
+  const handleReplySubmit = async (event) => {
+    event.preventDefault();
+    const trimmed = replyMessage.trim();
+    if (trimmed.length < 2) {
+      setReplyError("Please enter a store reply (at least 2 characters).");
       return;
     }
-    setReasonError("");
-    await onModerate?.(review, "rejected", trimmed);
+    setReplyError("");
+    const updated = await onSaveReply?.(review, trimmed);
+    if (updated) {
+      setReview(updated);
+      setReplyMessage(updated.adminReply?.message || "");
+      setReplyMode(false);
+    }
+  };
+
+  const handleDeleteReplyClick = async () => {
+    const updated = await onDeleteReply?.(review);
+    if (updated) {
+      setReview(updated);
+      setReplyMessage("");
+      setReplyMode(false);
+    }
   };
 
   return (
     <>
       <Modal
         isOpen={isOpen}
-        onClose={moderating ? undefined : onClose}
-        title="Review Details & Moderation"
+        onClose={savingReply ? undefined : onClose}
+        title="Customer Review & Store Reply"
         description={`Submitted on ${formatOrderDate(review.createdAt)}`}
         size="lg"
-        closeOnBackdrop={!moderating}
+        closeOnBackdrop={!savingReply}
       >
         <div className="space-y-5">
           {/* Header Badges */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EAE6D8]">
             <div className="flex flex-wrap items-center gap-2">
               <StarRating value={review.rating} size="md" showValue />
-              <Badge variant={statusMeta.variant} size="sm">
-                {statusMeta.label}
+              <Badge variant="success" size="sm">
+                Published
               </Badge>
               {review.isVerifiedPurchase ? (
                 <Badge
@@ -180,11 +189,125 @@ export default function ReviewDetailModal({
             )}
           </div>
 
-          {review.status === "rejected" && review.rejectionReason && (
-            <Alert variant="error" title="Rejection Reason">
-              {review.rejectionReason}
-            </Alert>
-          )}
+          {/* Official Store Reply Section */}
+          <div className="rounded-2xl border border-[#DDE2D0] bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#414B30] uppercase tracking-wider">
+                <Store className="w-3.5 h-3.5 text-[#606B45]" />
+                Mayur Poshak Store Reply
+              </div>
+              {review.adminReply?.repliedAt && (
+                <span className="text-[11px] text-[#77796D]">
+                  {review.adminReply.repliedBy?.name
+                    ? `By ${review.adminReply.repliedBy.name} · `
+                    : ""}
+                  {formatOrderDate(
+                    review.adminReply.updatedAt || review.adminReply.repliedAt,
+                  )}
+                  {review.adminReply.updatedAt ? " (Edited)" : ""}
+                </span>
+              )}
+            </div>
+
+            {replyMode && canReply ? (
+              <form onSubmit={handleReplySubmit} className="space-y-3">
+                <FormField
+                  label={
+                    review.adminReply?.message
+                      ? "Edit Official Response"
+                      : "Write Official Response"
+                  }
+                  htmlFor="admin-store-reply"
+                  required
+                  error={replyError}
+                  hint="Displayed publicly below this customer review."
+                >
+                  <Textarea
+                    id="admin-store-reply"
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Thank the customer or address their delivery/product feedback..."
+                    value={replyMessage}
+                    onChange={(e) => setReplyMessage(e.target.value)}
+                  />
+                </FormField>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={savingReply}
+                    onClick={() => {
+                      setReplyMode(false);
+                      setReplyMessage(review.adminReply?.message || "");
+                      setReplyError("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="xs"
+                    loading={savingReply}
+                  >
+                    {review.adminReply?.message ? "Update Reply" : "Publish Reply"}
+                  </Button>
+                </div>
+              </form>
+            ) : review.adminReply?.message ? (
+              <div className="space-y-2.5">
+                <p className="text-xs sm:text-sm text-[#292D22] leading-relaxed whitespace-pre-line rounded-xl bg-[#F7F5EC]/60 border border-[#EAE6D8] p-3">
+                  {review.adminReply.message}
+                </p>
+                {canReply && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      disabled={savingReply}
+                      onClick={() => {
+                        setReplyMessage(review.adminReply?.message || "");
+                        setReplyError("");
+                        setReplyMode(true);
+                      }}
+                      leftIcon={<Edit3 className="w-3 h-3" />}
+                    >
+                      Edit Reply
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger-outline"
+                      size="xs"
+                      loading={savingReply}
+                      onClick={handleDeleteReplyClick}
+                      leftIcon={<Trash2 className="w-3 h-3" />}
+                    >
+                      Delete Reply
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#77796D]">
+                <span>No store response published yet.</span>
+                {canReply && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => {
+                      setReplyMessage("");
+                      setReplyError("");
+                      setReplyMode(true);
+                    }}
+                    leftIcon={<MessageSquarePlus className="w-3.5 h-3.5" />}
+                  >
+                    Reply to Review
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Customer, Product, Order Summary Grid */}
           {loadingDetail ? (
@@ -304,106 +427,19 @@ export default function ReviewDetailModal({
             </div>
           )}
 
-          {/* Rejection Reason Composer */}
-          {rejectingMode && canModerate && (
-            <div className="rounded-2xl border border-red-200 bg-red-50/40 p-4 space-y-3">
-              <FormField
-                label="Rejection Reason"
-                htmlFor="admin-rejection-reason"
-                required
-                error={reasonError}
-                hint="Shown to the customer in their review status panel."
+          {/* Footer Delete Action */}
+          {canDelete && (
+            <div className="pt-3 border-t border-[#EAE6D8] flex justify-end">
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={savingReply}
+                onClick={() => onRequestDelete?.(review)}
+                leftIcon={<Trash2 className="w-3.5 h-3.5" />}
               >
-                <Textarea
-                  id="admin-rejection-reason"
-                  rows={3}
-                  maxLength={500}
-                  placeholder="Explain why this review cannot be published (e.g. off-topic, spam, inappropriate content)..."
-                  value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
-                />
-              </FormField>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={moderating}
-                  onClick={() => {
-                    setRejectingMode(false);
-                    setReasonError("");
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="xs"
-                  loading={moderating}
-                  onClick={submitReject}
-                >
-                  Confirm Rejection
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Footer Moderation Actions */}
-          {(canModerate || canDelete) && (
-            <div className="pt-3 border-t border-[#EAE6D8] flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {canModerate && review.status !== "approved" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    loading={moderating}
-                    onClick={() => onModerate?.(review, "approved", "")}
-                    leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                  >
-                    Approve Review
-                  </Button>
-                )}
-
-                {canModerate && review.status !== "rejected" && !rejectingMode && (
-                  <Button
-                    type="button"
-                    variant="danger-outline"
-                    size="sm"
-                    disabled={moderating}
-                    onClick={() => setRejectingMode(true)}
-                    leftIcon={<XCircle className="w-3.5 h-3.5" />}
-                  >
-                    Reject
-                  </Button>
-                )}
-
-                {canModerate && review.status === "rejected" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    loading={moderating}
-                    onClick={() => onModerate?.(review, "pending", "")}
-                    leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
-                  >
-                    Restore to Pending
-                  </Button>
-                )}
-              </div>
-
-              {canDelete && (
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  disabled={moderating}
-                  onClick={() => onRequestDelete?.(review)}
-                  leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                >
-                  Delete
-                </Button>
-              )}
+                Delete Review
+              </Button>
             </div>
           )}
         </div>

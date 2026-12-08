@@ -191,7 +191,7 @@ export default function AutoSearch({ isOpen, onClose }) {
                         onClick={() => handleSelectProduct(product)}
                         className="w-full text-left flex items-center gap-3.5 p-2.5 rounded-xl hover:bg-[#F7F5EC] transition-all group"
                       >
-                        <div className="relative w-12 h-14 rounded-lg overflow-hidden bg-[#EAE6D8] shrink-0 border border-[#EAE6D8]">
+                        <div className="relative w-12 aspect-[4/5] rounded-lg overflow-hidden bg-[#EAE6D8] shrink-0 border border-[#EAE6D8]">
                           <Image
                             src={product.image || product.images?.[0] || "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=800&q=80"}
                             alt={product.name}
@@ -206,7 +206,7 @@ export default function AutoSearch({ isOpen, onClose }) {
                             <span className="text-[10px] text-[#858E69] font-semibold uppercase tracking-wider">
                               {product.category}
                             </span>
-                            {product.bestseller && (
+                            {product.isBestSeller && (
                               <Badge variant="primary" size="xs">
                                 Best Seller
                               </Badge>

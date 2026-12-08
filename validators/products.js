@@ -16,6 +16,7 @@ const PRODUCT_UPDATE_FIELDS = new Set([
   "status",
   "isFeatured",
   "isNewArrival",
+  "isBestSeller",
   "tags",
 ]);
 
@@ -157,7 +158,7 @@ export function validateProductPatch(body) {
   ) {
     return "Product status must be active, draft, or archived";
   }
-  for (const field of ["isFeatured", "isNewArrival"]) {
+  for (const field of ["isFeatured", "isNewArrival", "isBestSeller"]) {
     if (body[field] !== undefined && typeof body[field] !== "boolean") {
       return `${field} must be a boolean`;
     }

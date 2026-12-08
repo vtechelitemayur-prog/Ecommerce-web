@@ -26,8 +26,8 @@ export default function Footer() {
   return (
     <footer className="bg-[#292D22] text-[#EAE6D8] mt-16 border-t border-[#414B30]">
       {/* Newsletter Banner */}
-      <div className="bg-[#414B30] py-12 px-4 border-b border-[#606B45]/30">
-        <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="bg-[#414B30] py-12 border-b border-[#606B45]/30">
+        <Container className="flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="text-center md:text-left">
             <Badge
               variant="primary"
@@ -65,7 +65,7 @@ export default function Footer() {
               Subscribe
             </Button>
           </form>
-        </div>
+        </Container>
       </div>
 
       {/* Main Footer Grid */}

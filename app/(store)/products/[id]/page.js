@@ -67,9 +67,13 @@ async function ProductDetailContent({ params }) {
     const relatedQuery = {
       category: product.category,
       status: "active",
+      stock: { $gt: 0 },
       ...(isMongoId ? { _id: { $ne: product._id || product.id } } : {}),
     };
-    const rawRelated = await Product.find(relatedQuery).limit(4).lean();
+    const rawRelated = await Product.find(relatedQuery)
+      .sort({ sortOrder: 1, createdAt: -1 })
+      .limit(4)
+      .lean();
     if (rawRelated && rawRelated.length > 0) {
       relatedProducts = serializeProducts(rawRelated);
     }

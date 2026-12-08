@@ -227,7 +227,7 @@ function OrderDetailsContent({ order }) {
                   key={item._id || item.id || `${item.name}-${index}`}
                   className="flex items-center gap-3 py-3 first:pt-0 last:pb-0 sm:gap-4"
                 >
-                  <div className="relative flex h-14 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#EAE6D8] bg-[#F7F5EC] text-[#606B45]">
+                  <div className="relative flex w-12 aspect-[4/5] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#EAE6D8] bg-[#F7F5EC] text-[#606B45]">
                     {item.image ? (
                       <Image
                         src={item.image}

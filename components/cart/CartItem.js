@@ -38,7 +38,7 @@ export default function CartItem({ item }) {
       {/* Product Image */}
       <Link
         href={itemUrl}
-        className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-xl overflow-hidden shrink-0 bg-[#EAE6D8] border border-[#EAE6D8]"
+        className="relative w-20 sm:w-24 aspect-[4/5] rounded-xl overflow-hidden shrink-0 bg-[#EAE6D8] border border-[#EAE6D8]"
         aria-label={`View ${item.name || "Product"}`}
       >
         <Image

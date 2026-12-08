@@ -25,11 +25,16 @@ export function StarRating({
   interactive = false,
   onChange,
   showValue = false,
+  color = "olive",
   className,
 }) {
   const [hoverRating, setHoverRating] = useState(0);
   const iconClass = SIZE_MAP[size] || SIZE_MAP.md;
   const activeValue = interactive && hoverRating > 0 ? hoverRating : Number(value) || 0;
+  const activeStarClass =
+    color === "gold"
+      ? "fill-[#C49A36] text-[#C49A36]"
+      : "fill-[#606B45] text-[#606B45]";
 
   if (!interactive) {
     return (
@@ -46,7 +51,7 @@ export function StarRating({
                 className={cn(
                   iconClass,
                   filled
-                    ? "fill-[#606B45] text-[#606B45]"
+                    ? activeStarClass
                     : "fill-[#EAE6D8] text-[#EAE6D8]",
                 )}
               />
@@ -88,7 +93,7 @@ export function StarRating({
                   iconClass,
                   "transition-colors",
                   filled
-                    ? "fill-[#606B45] text-[#606B45]"
+                    ? activeStarClass
                     : "fill-[#EAE6D8] text-[#D7D2C0]",
                 )}
               />

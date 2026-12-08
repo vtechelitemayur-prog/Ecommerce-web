@@ -50,7 +50,7 @@ export default function ProfilePage() {
     : "Member";
 
   return (
-    <div className="min-h-[85vh] bg-[#F7F5EC] py-10">
+    <div className="min-h-[85vh] bg-[#F7F5EC] py-8 sm:py-10">
       <Container size="md" className="space-y-6">
         {/* Profile Card */}
         <Card radius="xl" padding="lg" className="shadow-sm">
