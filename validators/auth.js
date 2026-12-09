@@ -1,4 +1,4 @@
-const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,})+$/;
+const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,4})+$/;
 
 export function validateLoginInput(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -12,13 +12,6 @@ export function validateLoginInput(body) {
   }
   if (typeof body.password !== "string" || !body.password) {
     return "Email and password are required";
-  }
-  if (
-    body.portal !== undefined &&
-    body.portal !== "customer" &&
-    body.portal !== "admin"
-  ) {
-    return "Invalid sign-in portal";
   }
   return null;
 }

@@ -34,15 +34,11 @@ test("checkout requires a stable idempotency key", () => {
   );
 });
 
-test("customer login validates credentials and restricts portal values", () => {
+test("login validates credentials for the unified role-based sign-in", () => {
   assert.equal(validateLoginInput({ email: "shopper@example.com", password: "pass123" }), null);
   assert.notEqual(validateLoginInput({ email: 123, password: "pass123" }), null);
   assert.notEqual(
-    validateLoginInput({
-      email: "shopper@example.com",
-      password: "pass123",
-      portal: "unknown",
-    }),
+    validateLoginInput({ email: "shopper@example.com", password: "" }),
     null,
   );
 });

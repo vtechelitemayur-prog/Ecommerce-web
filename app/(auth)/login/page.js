@@ -3,14 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  Mail,
-  Leaf,
-  CheckCircle2,
-  ShieldAlert,
-  ArrowRight,
-} from "lucide-react";
+import { ArrowLeft, Mail, Leaf } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAdminLandingRoute } from "@/lib/admin-permissions";
 import { getSafeRedirectPath } from "@/utils/safe-redirect";
@@ -19,14 +12,12 @@ import { PasswordInput } from "@/components/forms";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isAuthenticated, user, isAdmin, isLoading } = useAuth();
+  const { login, isAuthenticated, user, isLoading } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
-  const [isAdminAccountError, setIsAdminAccountError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
   const [redirectPath, setRedirectPath] = useState("/");
 
   useEffect(() => {
@@ -36,36 +27,40 @@ export default function LoginPage() {
     setRedirectPath(getSafeRedirectPath(requestedPath));
   }, []);
 
-  // If already authenticated: redirect staff to an allowed admin page.
+  // Resolve the post-sign-in destination from the account role. Staff are sent
+  // to an admin page they are allowed to open; customers continue to the store.
+  const resolveDestination = (account) => {
+    if (account?.role === "admin") {
+      if (redirectPath.startsWith("/admin")) return redirectPath;
+      return getAdminLandingRoute(account) || "/admin";
+    } 
+    return redirectPath;
+  };
+
+  // Keep already-authenticated users out of the sign-in form.
   useEffect(() => {
-    if (!isLoading && isAuthenticated && user) {
-      if (isAdmin) {
-        router.replace(getAdminLandingRoute(user) || "/admin");
-      } else if (redirectPath !== "/") {
-        router.replace(redirectPath);
-      }
-    }
-  }, [isLoading, isAuthenticated, isAdmin, user, redirectPath, router]);
+    if (isLoading || !isAuthenticated || !user) return;
+    const destination =
+      user.role === "admin"
+        ? redirectPath.startsWith("/admin")
+          ? redirectPath
+          : getAdminLandingRoute(user) || "/admin"
+        : redirectPath;
+    router.replace(destination);
+  }, [isLoading, isAuthenticated, user, redirectPath, router]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage("");
-    setIsAdminAccountError(false);
     setIsSubmitting(true);
 
-    const result = await login(email, password, { portal: "customer" });
+    const result = await login(email, password);
     setIsSubmitting(false);
 
     if (result.success) {
-      setIsSubmitted(true);
-      setTimeout(() => {
-        router.replace(redirectPath);
-      }, 1200);
+      router.replace(resolveDestination(result.user));
     } else {
       setErrorMessage(result.error || "Invalid credentials");
-      if (result.isAdminAccount) {
-        setIsAdminAccountError(true);
-      }
     }
   };
 
@@ -85,123 +80,73 @@ export default function LoginPage() {
             <Leaf className="w-5 h-5 text-white" />
           </div>
           <h1 className="text-2xl font-semibold text-[#292D22] mb-1 font-heading">
-            Customer Sign In
+            Sign In
           </h1>
           <p className="text-xs text-[#77796D]">
-            Sign in to access your orders, saved wishlist & member rewards
+            Sign in to access your account — customers and staff use the same login
           </p>
         </div>
 
         {/* Error Alert */}
         {errorMessage && (
-          <Alert
-            variant={isAdminAccountError ? "warning" : "error"}
-            className="mb-5"
-            icon={
-              isAdminAccountError ? (
-                <ShieldAlert className="w-4 h-4" />
-              ) : undefined
-            }
-            action={
-              isAdminAccountError ? (
-                <Link
-                  href="/admin/login"
-                  className="inline-flex items-center gap-1 font-semibold text-[#414B30] underline hover:text-[#292D22]"
-                >
-                  Go to Admin Portal Login <ArrowRight className="w-3 h-3" />
-                </Link>
-              ) : null
-            }
-          >
+          <Alert variant="error" className="mb-5">
             {errorMessage}
           </Alert>
         )}
 
-        {isSubmitted || (isAuthenticated && !isAdmin && !isSubmitting) ? (
-          <div className="text-center py-6 animate-fade-in">
-            <div className="w-14 h-14 bg-[#F7F5EC] border border-[#EAE6D8] text-[#606B45] rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="w-7 h-7" />
-            </div>
-            <h2 className="text-lg font-semibold text-[#292D22] mb-1.5 font-heading">
-              Signed in successfully
-            </h2>
-            <p className="text-xs text-[#77796D] mb-6">
-              Welcome back,{" "}
-              <strong className="text-[#292D22]">{user?.name}</strong>. Redirecting to store...
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Button href="/" size="lg">
-                Go to Storefront
-              </Button>
-              <Button href="/profile" variant="outline" size="lg">
-                View Account Profile
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <FormField label="Email address" htmlFor="login-email" required>
-              <Input
-                id="login-email"
-                type="email"
-                required
-                size="lg"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                leftIcon={<Mail className="w-4 h-4" />}
-                disabled={isSubmitting}
-              />
-            </FormField>
-
-            <FormField label="Password" htmlFor="login-password" required>
-              <PasswordInput
-                id="login-password"
-                required
-                size="lg"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                disabled={isSubmitting}
-              />
-            </FormField>
-
-            <Button
-              type="submit"
-              fullWidth
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <FormField label="Email address" htmlFor="login-email" required>
+            <Input
+              id="login-email"
+              type="email"
+              required
               size="lg"
-              loading={isSubmitting}
-              className="mt-2"
-            >
-              {isSubmitting ? "Signing In..." : "Sign In to Store"}
-            </Button>
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              leftIcon={<Mail className="w-4 h-4" />}
+              disabled={isSubmitting}
+            />
+          </FormField>
 
-            <div className="pt-4 border-t border-[#EAE6D8] mt-6 flex flex-col gap-2.5 text-center text-xs text-[#77796D]">
-              <p>
-                Don&apos;t have an account?{" "}
-                <Link
-                  href={
-                    redirectPath === "/"
-                      ? "/register"
-                      : `/register?redirect=${encodeURIComponent(redirectPath)}`
-                  }
-                  className="text-[#606B45] font-semibold hover:underline"
-                >
-                  Create customer account
-                </Link>
-              </p>
-              <p className="text-[11px] text-[#858E69]">
-                Are you a store manager?{" "}
-                <Link
-                  href="/admin/login"
-                  className="font-semibold underline hover:text-[#414B30]"
-                >
-                  Admin Portal Login
-                </Link>
-              </p>
-            </div>
-          </form>
-        )}
+          <FormField label="Password" htmlFor="login-password" required>
+            <PasswordInput
+              id="login-password"
+              required
+              size="lg"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              disabled={isSubmitting}
+            />
+          </FormField>
+
+          <Button
+            type="submit"
+            fullWidth
+            size="lg"
+            loading={isSubmitting}
+            className="mt-2"
+          >
+            {isSubmitting ? "Signing In..." : "Sign In"}
+          </Button>
+
+          <div className="pt-4 border-t border-[#EAE6D8] mt-6 text-center text-xs text-[#77796D]">
+            <p>
+              Don&apos;t have an account?{" "}
+              <Link
+                href={
+                  redirectPath === "/"
+                    ? "/register"
+                    : `/register?redirect=${encodeURIComponent(redirectPath)}`
+                }
+                className="text-[#606B45] font-semibold hover:underline"
+              >
+                Create account
+              </Link>
+            </p>
+          </div>
+        </form>
       </Card>
     </div>
   );

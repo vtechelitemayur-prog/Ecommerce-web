@@ -3,6 +3,7 @@ import "./globals.css";
 import { CartProvider } from "@/contexts/CartContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import ToastContainer from "@/components/feedback/Toast";
+import CartServerSync from "@/components/cart/CartServerSync";
 
 const poppins = Poppins({
   subsets: ["latin"],
@@ -34,6 +35,7 @@ export default function RootLayout({ children }) {
       <body className={inter.className}>
         <CartProvider>
           <AuthProvider>
+            <CartServerSync />
             {children}
             <ToastContainer />
           </AuthProvider>

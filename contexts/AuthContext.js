@@ -115,16 +115,16 @@ export function AuthProvider({ children }) {
   }, [restoreSession]);
 
   /**
-   * Login handler with portal-aware role policy check
+   * Unified role-based sign-in. The server authenticates the credentials and
+   * returns the account role, which decides where the user is routed.
    */
   const login = useCallback(
-    async (email, password, options = { portal: "customer" }) => {
+    async (email, password) => {
       try {
-        const portal = options?.portal || "customer";
         const res = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password, portal }),
+          body: JSON.stringify({ email, password }),
         });
 
         const data = await res.json();
@@ -132,8 +132,6 @@ export function AuthProvider({ children }) {
         if (!res.ok || !data.success) {
           const err = new Error(data.error || "Login failed");
           err.status = res.status;
-          err.isAdminAccount = data.isAdminAccount;
-          err.isCustomerAccount = data.isCustomerAccount;
           throw err;
         }
 
@@ -145,8 +143,6 @@ export function AuthProvider({ children }) {
           success: false,
           error: error.message,
           status: error.status,
-          isAdminAccount: error.isAdminAccount,
-          isCustomerAccount: error.isCustomerAccount,
         };
       }
     },

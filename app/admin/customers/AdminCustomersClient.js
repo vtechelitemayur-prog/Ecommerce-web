@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil, RefreshCw, Users } from "lucide-react";
+import { Pencil, RefreshCw, ShoppingCart, Users } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { formatOrderDate } from "@/lib/order-status";
+import CustomerCartModal from "@/components/admin/customers/CustomerCartModal";
 import {
   Alert,
   Avatar,
@@ -41,6 +42,11 @@ export default function AdminCustomersClient() {
   const [saveError, setSaveError] = useState("");
   const requestSeqRef = useRef(0);
   const requestControllerRef = useRef(null);
+  const [cartCustomer, setCartCustomer] = useState(null);
+  const [cart, setCart] = useState(null);
+  const [cartLoading, setCartLoading] = useState(false);
+  const [cartError, setCartError] = useState("");
+  const [cartBusy, setCartBusy] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -161,6 +167,84 @@ export default function AdminCustomersClient() {
 
   const canEdit = hasPermission("customers.edit");
 
+  const loadCart = useCallback(
+    async (customerId) => {
+      setCartLoading(true);
+      setCartError("");
+      try {
+        const response = await authFetch(
+          `/api/admin/customers/${customerId}/cart`,
+        );
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Could not load cart");
+        }
+        setCart(data.cart || { items: [], totalValue: 0, updatedAt: null });
+      } catch (loadError) {
+        setCartError(loadError.message || "Could not load cart");
+      } finally {
+        setCartLoading(false);
+      }
+    },
+    [authFetch],
+  );
+
+  const openCart = (customer) => {
+    setCartCustomer(customer);
+    setCart(null);
+    setCartError("");
+    loadCart(customer.id);
+  };
+
+  const closeCart = () => {
+    if (cartBusy) return;
+    setCartCustomer(null);
+    setCart(null);
+    setCartError("");
+  };
+
+  const removeCartItem = async (item) => {
+    if (!cartCustomer || cartBusy) return;
+    setCartBusy(true);
+    try {
+      const response = await authFetch(
+        `/api/admin/customers/${cartCustomer.id}/cart?itemId=${encodeURIComponent(item.cartItemId)}`,
+        { method: "DELETE" },
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Could not remove product");
+      }
+      setCart(data.cart || { items: [], totalValue: 0, updatedAt: null });
+      showToast("Product removed from cart", "success");
+    } catch (actionError) {
+      showToast(actionError.message || "Could not remove product", "error", "Error");
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const clearCustomerCart = async () => {
+    if (!cartCustomer || cartBusy) return;
+    setCartBusy(true);
+    try {
+      const response = await authFetch(
+        `/api/admin/customers/${cartCustomer.id}/cart`,
+        { method: "DELETE" },
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Could not clear cart");
+      }
+      setCart(data.cart || { items: [], totalValue: 0, updatedAt: null });
+      showToast("Cart cleared", "success");
+    } catch (actionError) {
+      showToast(actionError.message || "Could not clear cart", "error", "Error");
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
   return (
     <section className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -258,7 +342,7 @@ export default function AdminCustomersClient() {
                       <TableHead>Customer</TableHead>
                       <TableHead>Email</TableHead>
                       <TableHead>Joined</TableHead>
-                      {canEdit && <TableHead className="text-right">Action</TableHead>}
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -278,19 +362,30 @@ export default function AdminCustomersClient() {
                         <TableCell className="text-xs text-stone-500">
                           {formatOrderDate(customer.createdAt)}
                         </TableCell>
-                        {canEdit && (
-                          <TableCell className="text-right">
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
                             <Button
                               type="button"
                               variant="outline"
                               size="xs"
-                              leftIcon={<Pencil className="w-3 h-3" />}
-                              onClick={() => openEdit(customer)}
+                              leftIcon={<ShoppingCart className="w-3 h-3" />}
+                              onClick={() => openCart(customer)}
                             >
-                              Edit
+                              View Cart
                             </Button>
-                          </TableCell>
-                        )}
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="xs"
+                                leftIcon={<Pencil className="w-3 h-3" />}
+                                onClick={() => openEdit(customer)}
+                              >
+                                Edit
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -322,18 +417,28 @@ export default function AdminCustomersClient() {
                         </p>
                       </div>
                     </div>
-                    {canEdit && (
+                    <div className="flex shrink-0 flex-col gap-2">
                       <Button
                         type="button"
                         variant="outline"
                         size="xs"
-                        leftIcon={<Pencil className="w-3 h-3" />}
-                        onClick={() => openEdit(customer)}
-                        className="shrink-0"
+                        leftIcon={<ShoppingCart className="w-3 h-3" />}
+                        onClick={() => openCart(customer)}
                       >
-                        Edit
+                        View Cart
                       </Button>
-                    )}
+                      {canEdit && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          leftIcon={<Pencil className="w-3 h-3" />}
+                          onClick={() => openEdit(customer)}
+                        >
+                          Edit
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -381,6 +486,20 @@ export default function AdminCustomersClient() {
           />
         </form>
       </Modal>
+
+      <CustomerCartModal
+        isOpen={Boolean(cartCustomer)}
+        customer={cartCustomer}
+        cart={cart}
+        loading={cartLoading}
+        error={cartError}
+        canEdit={canEdit}
+        busy={cartBusy}
+        onClose={closeCart}
+        onRetry={() => cartCustomer && loadCart(cartCustomer.id)}
+        onRemoveItem={removeCartItem}
+        onClearCart={clearCustomerCart}
+      />
     </section>
   );
 }

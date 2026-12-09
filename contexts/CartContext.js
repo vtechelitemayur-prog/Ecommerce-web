@@ -160,6 +160,12 @@ export function CartProvider({ children }) {
     setCouponError("");
   }, []);
 
+  // Replace the whole cart from the server (used to hydrate the persisted cart
+  // for a signed-in customer after login or a refresh).
+  const replaceCart = useCallback((items) => {
+    setCartItems(Array.isArray(items) ? items : []);
+  }, []);
+
   const removeCoupon = useCallback(() => {
     setAppliedCoupon(null);
     setCouponResult(null);
@@ -310,6 +316,7 @@ export function CartProvider({ children }) {
         increaseQuantity,
         decreaseQuantity,
         clearCart,
+        replaceCart,
         cartCount,
         cartTotal,
         couponDiscount,

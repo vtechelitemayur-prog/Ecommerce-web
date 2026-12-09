@@ -36,7 +36,7 @@ const UserSchema = new mongoose.Schema(
       },
       default: "customer",
       immutable: false,
-    },
+    },  
     roleId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Role",
