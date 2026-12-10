@@ -209,7 +209,7 @@ export function FilterSelect({
               width: position?.width ?? "auto",
               visibility: position ? "visible" : "hidden",
             }}
-            className="fixed z-[9990] max-h-[min(280px,calc(100dvh-16px))] overflow-y-auto rounded-xl border border-[#EAE6D8] bg-white p-1.5 shadow-xl shadow-[#292D22]/12 animate-fade-in"
+            className="fixed z-[9999] max-h-[min(280px,calc(100dvh-16px))] overflow-y-auto rounded-xl border border-[#EAE6D8] bg-white p-1.5 shadow-xl shadow-[#292D22]/12 animate-fade-in"
           >
             {options.map((option, index) => {
               const selected = option.value === value;

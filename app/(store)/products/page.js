@@ -6,7 +6,7 @@ import {
   SlidersHorizontal,
   RotateCcw,
 } from "lucide-react";
-import { products, categories } from "@/data/products";
+import { products, categories as staticCategories } from "@/data/products";
 import ProductCard from "@/components/products/ProductCard";
 import { useSearchParams } from "next/navigation";
 import { Badge, Button, Card, ProductCardSkeleton, Select, Skeleton, Tabs } from "@/components/ui";
@@ -25,6 +25,7 @@ function ProductListingContent() {
   const [sortBy, setSortBy] = useState("default");
   const [showFilters, setShowFilters] = useState(false);
   const [productList, setProductList] = useState(products);
+  const [categoryList, setCategoryList] = useState(staticCategories);
 
   // Sync live products from MongoDB API if available
   useEffect(() => {
@@ -66,6 +67,27 @@ function ProductListingContent() {
     };
   }, []);
 
+  // Load active categories from MongoDB API (falls back to the static list).
+  useEffect(() => {
+    let cancelled = false;
+    async function loadCategories() {
+      try {
+        const res = await fetch("/api/categories", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.success && Array.isArray(data.categories) && data.categories.length > 0) {
+          setCategoryList(data.categories);
+        }
+      } catch (error) {
+        console.error("Could not load storefront categories:", error);
+      }
+    }
+    void loadCategories();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Sync URL params when navigating from Header/Search/Footer
   useEffect(() => {
     setSelectedCategory(urlCategory);
@@ -75,7 +97,7 @@ function ProductListingContent() {
     setSearchQuery(urlSearch);
   }, [urlSearch]);
 
-  const categoryOptions = ["All", ...categories.map((c) => c.name)];
+  const categoryOptions = ["All", ...categoryList.map((c) => c.name)];
 
   const activeFilterCount =
     (selectedCategory !== "All" ? 1 : 0) +

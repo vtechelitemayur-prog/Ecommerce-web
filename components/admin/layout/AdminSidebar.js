@@ -15,6 +15,7 @@ import {
   UserCog,
   KeyRound,
   Tag,
+  Tags,
   MessageSquare,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -56,6 +57,13 @@ export default function AdminSidebar({ isOpen, onClose }) {
       icon: Package,
       exact: true,
       permission: "products.view",
+    },
+    {
+      href: "/admin/categories",
+      label: "Categories",
+      icon: Tags,
+      exact: true,
+      permission: "categories.view",
     },
     {
       href: "/admin/customers",

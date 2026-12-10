@@ -10,6 +10,16 @@ export const PERMISSION_GROUPS = Object.freeze([
     ],
   },
   {
+    key: "categories",
+    label: "Category Management",
+    permissions: [
+      { key: "categories.view", label: "View categories" },
+      { key: "categories.create", label: "Create categories" },
+      { key: "categories.edit", label: "Edit categories" },
+      { key: "categories.delete", label: "Delete categories" },
+    ],
+  },
+  {
     key: "orders",
     label: "Order Management",
     permissions: [
@@ -95,8 +105,15 @@ export const BUILT_IN_ROLES = Object.freeze([
   {
     systemKey: "product_manager",
     name: "Product Manager",
-    description: "Manages product catalog, content, and inventory.",
-    permissions: ["products.view", "products.create", "products.edit"],
+    description: "Manages product catalog, category content, and inventory.",
+    permissions: [
+      "products.view",
+      "products.create",
+      "products.edit",
+      "categories.view",
+      "categories.create",
+      "categories.edit",
+    ],
   },
   {
     systemKey: "order_manager",

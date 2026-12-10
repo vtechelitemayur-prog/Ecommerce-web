@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import {
@@ -164,14 +164,7 @@ const PRODUCT_STATUS_OPTIONS = [
       "!border-amber-200 !bg-amber-50 !text-amber-800 hover:!border-amber-300",
   },
 ];
-const PRODUCT_CATEGORY_OPTIONS = [
-  { value: "All", label: "All Categories" },
-  { value: "Outerwear", label: "Outerwear" },
-  { value: "Tops", label: "Tops & Shirts" },
-  { value: "Bottoms", label: "Bottoms & Trousers" },
-  { value: "Knitwear", label: "Knitwear" },
-  { value: "Accessories", label: "Accessories" },
-];
+const ALL_CATEGORY_FILTER_OPTION = { value: "All", label: "All Categories" };
 const PRODUCT_SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
   { value: "price-asc", label: "Price: low to high" },
@@ -212,6 +205,11 @@ export default function AdminProductsClient() {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
+  // Category filter options are loaded from the Category collection so newly
+  // created categories appear automatically (no hardcoded list).
+  const [categoryFilterOptions, setCategoryFilterOptions] = useState([
+    ALL_CATEGORY_FILTER_OPTION,
+  ]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
 
@@ -239,6 +237,43 @@ export default function AdminProductsClient() {
   const [orderedProducts, setOrderedProducts] = useState([]);
   const [draggedIndex, setDraggedIndex] = useState(null);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
+
+  // Load active categories from MongoDB for the filter dropdown.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    let cancelled = false;
+    authFetch("/api/categories")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && Array.isArray(data.categories)) {
+          setCategoryFilterOptions([
+            ALL_CATEGORY_FILTER_OPTION,
+            ...data.categories
+              .filter((item) => item?.isActive !== false && item?.name)
+              .map((item) => ({ value: item.name, label: item.name })),
+          ]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authFetch, isAuthenticated]);
+
+  // Keep the currently selected category visible even if it is no longer active.
+  const categorySelectOptions = useMemo(() => {
+    if (
+      selectedCategory === "All" ||
+      categoryFilterOptions.some((option) => option.value === selectedCategory)
+    ) {
+      return categoryFilterOptions;
+    }
+    return [
+      ...categoryFilterOptions,
+      { value: selectedCategory, label: selectedCategory },
+    ];
+  }, [categoryFilterOptions, selectedCategory]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -980,6 +1015,7 @@ export default function AdminProductsClient() {
                           fill
                           sizes="36px"
                           className="object-cover"
+                          unoptimized
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-[#858E69]">
@@ -1091,7 +1127,7 @@ export default function AdminProductsClient() {
             id="product-category-filter"
             ariaLabel="Filter by category"
             value={selectedCategory}
-            options={PRODUCT_CATEGORY_OPTIONS}
+            options={categorySelectOptions}
             minMenuWidth={210}
             className="md:!w-44"
             onValueChange={(value) => {
@@ -1214,6 +1250,7 @@ export default function AdminProductsClient() {
                                   fill
                                   sizes="44px"
                                   className="object-cover"
+                                  unoptimized
                                 />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-[#858E69]">
@@ -1399,6 +1436,7 @@ export default function AdminProductsClient() {
                             fill
                             sizes="48px"
                             className="object-cover"
+                            unoptimized
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[#858E69]">

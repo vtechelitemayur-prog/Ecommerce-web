@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import Image from "next/image";
 import {
   ArrowDown,
@@ -34,20 +34,6 @@ import { FormActions } from "@/components/forms";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 
-const PRESET_CATEGORIES = [
-  "Outerwear",
-  "Tops",
-  "Bottoms",
-  "Knitwear",
-  "Accessories",
-];
-const PRODUCT_CATEGORY_OPTIONS = [
-  ...PRESET_CATEGORIES.map((category) => ({
-    value: category,
-    label: category,
-  })),
-  { value: "Custom", label: "Custom category..." },
-];
 const PRODUCT_STATUS_OPTIONS = [
   {
     value: "active",
@@ -94,17 +80,15 @@ export default function ProductForm({
     ? initialData.variants
     : [];
   const initialCategory = initialData?.category || "";
-  const hasPresetCategory = PRESET_CATEGORIES.includes(initialCategory);
 
   // General Details
   const [name, setName] = useState(initialData?.name || "");
   const [brand] = useState(initialData?.brand || "Mayur Poshak");
-  const [category, setCategory] = useState(
-    hasPresetCategory ? initialCategory : initialCategory ? "Custom" : "Outerwear",
-  );
-  const [customCategory, setCustomCategory] = useState(
-    hasPresetCategory ? "" : initialCategory,
-  );
+  const [category, setCategory] = useState(initialCategory);
+  // Categories are managed in the admin Category Management page and loaded
+  // dynamically from MongoDB for this picker.
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [shortDescription] = useState(initialData?.shortDescription || "");
   const [description, setDescription] = useState(initialData?.description || "");
 
@@ -165,7 +149,6 @@ export default function ProductForm({
     name,
     brand,
     category,
-    customCategory,
     description,
     price,
     originalPrice,
@@ -186,9 +169,84 @@ export default function ProductForm({
   });
   const initialFormSnapshotRef = useRef(formSnapshot);
 
+  // Load categories from MongoDB. Active categories are offered for new
+  // products; editing also keeps the product's saved category selectable even
+  // when it has since been deactivated.
   useEffect(() => {
+    let cancelled = false;
+    setCategoriesLoading(true);
+    authFetch("/api/categories?includeInactive=true")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const list =
+          data?.success && Array.isArray(data.categories)
+            ? data.categories.filter((item) => item?.name)
+            : [];
+        setCategories(list);
+        // New products default to the first active category.
+        if (!isEdit && !initialCategory) {
+          const firstActive = list.find((item) => item.isActive !== false);
+          if (firstActive) {
+            setCategory((previous) => previous || firstActive.name);
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCategoriesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authFetch, isEdit, initialCategory]);
+
+  // The auto-selected default category must not count as a user edit, so reset
+  // the dirty baseline once categories have finished loading.
+  const categoriesBaselineSetRef = useRef(false);
+  useEffect(() => {
+    if (categoriesLoading || categoriesBaselineSetRef.current) return;
+    categoriesBaselineSetRef.current = true;
+    initialFormSnapshotRef.current = formSnapshot;
+  }, [categoriesLoading, formSnapshot]);
+
+  useEffect(() => {
+    if (categoriesLoading) return;
     onDirtyChange?.(formSnapshot !== initialFormSnapshotRef.current);
-  }, [formSnapshot, onDirtyChange]);
+  }, [formSnapshot, onDirtyChange, categoriesLoading]);
+
+  // Offer only active categories, plus the product's current category when
+  // editing so an existing (possibly inactive) value is preserved and shown.
+  const categoryOptions = useMemo(() => {
+    const options = categories
+      .filter((item) => item.isActive !== false && item.name)
+      .map((item) => ({ value: item.name, label: item.name }));
+
+    if (
+      initialCategory &&
+      !options.some((option) => option.value === initialCategory)
+    ) {
+      const existing = categories.find((item) => item.name === initialCategory);
+      options.push({
+        value: initialCategory,
+        label: initialCategory,
+        description:
+          existing && existing.isActive === false
+            ? "Inactive category"
+            : "Current category",
+      });
+    }
+
+    if (category && !options.some((option) => option.value === category)) {
+      options.push({
+        value: category,
+        label: category,
+        description: "Current category",
+      });
+    }
+
+    return options;
+  }, [categories, initialCategory, category]);
 
   // Upload selected files sequentially so each completed image is retained on partial failure.
   const handleFileUpload = async (e) => {
@@ -359,8 +417,7 @@ export default function ProductForm({
       return;
     }
 
-    const effectiveCategory = category === "Custom" ? customCategory.trim() : category;
-    if (!effectiveCategory) {
+    if (!category.trim()) {
       setFormError("Product category is required");
       return;
     }
@@ -412,7 +469,7 @@ export default function ProductForm({
     const productPayload = {
       name: name.trim(),
       brand: brand.trim() || "Mayur Poshak",
-      category: effectiveCategory,
+      category: category.trim(),
       shortDescription: shortDescription.trim(),
       description: description.trim(),
       price: parsedPrice,
@@ -502,34 +559,24 @@ export default function ProductForm({
             label="Category"
             htmlFor="product-category"
             required
+            hint="Managed in Category Management. New products list active categories only."
           >
             <FilterSelect
               id="product-category"
               ariaLabel="Product category"
               value={category}
-              options={PRODUCT_CATEGORY_OPTIONS}
+              options={categoryOptions}
               onValueChange={setCategory}
+              loading={categoriesLoading}
               minMenuWidth={220}
               className="!h-10"
             />
+            {!categoriesLoading && categoryOptions.length === 0 && (
+              <p className="mt-1.5 text-[11px] text-amber-600">
+                No active categories available. Add one in Category Management first.
+              </p>
+            )}
           </FormField>
-
-          {category === "Custom" && (
-            <FormField
-              label="Custom Category Name"
-              htmlFor="product-custom-category"
-              required
-            >
-              <Input
-                id="product-custom-category"
-                type="text"
-                maxLength={100}
-                placeholder="e.g. Festive Kurta"
-                value={customCategory}
-                onChange={(e) => setCustomCategory(e.target.value)}
-              />
-            </FormField>
-          )}
 
           <FormField
             label="Description"
@@ -638,6 +685,7 @@ export default function ProductForm({
                   fill
                   sizes="(min-width: 1024px) 160px, (min-width: 640px) 25vw, 50vw"
                   className="object-cover"
+                  unoptimized
                 />
                 {idx === 0 && (
                   <Badge

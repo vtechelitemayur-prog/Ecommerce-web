@@ -283,6 +283,7 @@ export default function SuccessClient() {
                           fill
                           sizes="56px"
                           className="object-cover"
+                          unoptimized
                         />
                       </div>
                     ) : (

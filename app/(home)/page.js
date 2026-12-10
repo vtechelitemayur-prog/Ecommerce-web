@@ -15,8 +15,12 @@ import {
 } from "lucide-react";
 import connectDB from "@/lib/db";
 import Product from "@/models/Product";
+import Category from "@/models/Category";
 import { getProductDisplayLimit } from "@/services/settings/settings.service";
-import { products as staticFallbackProducts, categories } from "@/data/products";
+import {
+  products as staticFallbackProducts,
+  categories as staticCategories,
+} from "@/data/products";
 import { serializeProducts } from "@/utils/serialize";
 import ProductCard from "@/components/products/ProductCard";
 import DealsSection from "@/components/storefront/DealsSection";
@@ -33,6 +37,7 @@ async function HomePageContent() {
   await connection();
 
   let activeProducts = [];
+  let activeCategories = [];
 
   try {
     await connectDB();
@@ -50,10 +55,25 @@ async function HomePageContent() {
     if (raw && raw.length > 0) {
       activeProducts = serializeProducts(raw);
     }
+
+    // Customer storefront: only admin-managed active categories.
+    const rawCategories = await Category.find({ isActive: true })
+      .sort({ sortOrder: 1, name: 1 })
+      .lean();
+    if (rawCategories && rawCategories.length > 0) {
+      activeCategories = rawCategories.map((category) => ({
+        name: category.name,
+        image: category.image?.url || "",
+      }));
+    }
   } catch (err) {
     if (err?.digest === "NEXT_PRERENDER_INTERRUPTED") throw err;
     console.warn("HomePage MongoDB fallback:", err?.message);
   }
+
+  // Show admin-managed categories when available, otherwise the static fallback.
+  const categoryList =
+    activeCategories.length > 0 ? activeCategories : staticCategories;
 
   // Use live active products from database if available, else serialized static fallback
   const productSource =
@@ -253,20 +273,26 @@ async function HomePageContent() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-            {categories.map((category) => (
+            {categoryList.map((category) => (
               <Link
                 key={category.name}
                 href={`/products?category=${encodeURIComponent(category.name)}`}
                 className="group mp-card p-4 text-center hover:border-[#606B45] transition-all flex flex-col items-center"
               >
                 <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden mb-3 bg-[#F7F5EC] border border-[#EAE6D8]">
-                  <Image
-                    src={category.image}
-                    alt={category.name}
-                    fill
-                    className="object-cover group-hover:scale-110 transition-transform duration-300"
-                    unoptimized
-                  />
+                  {category.image ? (
+                    <Image
+                      src={category.image}
+                      alt={category.name}
+                      fill
+                      className="object-cover group-hover:scale-110 transition-transform duration-300"
+                      unoptimized
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-[#858E69]">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                  )}
                 </div>
                 <h3 className="text-xs sm:text-sm font-semibold text-[#292D22] group-hover:text-[#606B45] transition-colors font-heading">
                   {category.name}

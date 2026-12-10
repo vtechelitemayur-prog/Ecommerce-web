@@ -235,6 +235,7 @@ function OrderDetailsContent({ order }) {
                         fill
                         sizes="48px"
                         className="h-full w-full object-cover"
+                        unoptimized
                       />
                     ) : (
                       <Package aria-hidden="true" className="h-5 w-5" />
