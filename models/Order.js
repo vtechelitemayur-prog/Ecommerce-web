@@ -333,6 +333,10 @@ OrderSchema.index(
   },
 );
 
+// Admin order listing default view (GET /api/admin/orders?sort=newest) and
+// date-range-only filters: newest/oldest across all statuses.
+OrderSchema.index({ createdAt: -1 });
+
 // Helper to format clean safe object for frontend delivery
 OrderSchema.methods.toSafeObject = function () {
   return {

@@ -71,6 +71,10 @@ const UserSchema = new mongoose.Schema(
   }
 );
 
+// Admin staff & customer listings filter by role and sort newest-first
+// (GET /api/admin/users and /api/admin/customers).
+UserSchema.index({ role: 1, createdAt: -1 });
+
 // Hash password before saving
 UserSchema.pre("save", async function () {
   if (!this.isModified("password")) return;

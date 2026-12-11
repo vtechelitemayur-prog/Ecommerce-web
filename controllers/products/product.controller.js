@@ -11,6 +11,7 @@
   } from "@/services/products/products.service";
   import { authenticateRequest, hasPermission } from "@/middleware/auth";
   import { jsonError, jsonSuccess } from "@/lib/api-response";
+  import { CACHE_NS, invalidateCache } from "@/lib/cache";
   import { validateProductPatch } from "@/validators/products";
   import { findProductVariant } from "@/utils/product-inventory";
 
@@ -289,6 +290,7 @@
       } catch (revalErr) {
         console.warn("Revalidation warning on product update:", revalErr);
       }
+      await invalidateCache(CACHE_NS.products);
 
       return jsonSuccess({
         message: "Product updated successfully",
@@ -365,6 +367,7 @@
       } catch (revalErr) {
         console.warn("Revalidation warning on product deletion:", revalErr);
       }
+      await invalidateCache(CACHE_NS.products);
 
       return jsonSuccess({
         message: `Product "${product.name}" has been permanently removed`,

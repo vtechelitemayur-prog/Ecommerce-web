@@ -15,8 +15,16 @@ import {
 import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
 import {
+  CACHE_NS,
+  CACHE_TTL,
+  PUBLIC_CACHE_HEADERS,
+  buildCacheKey,
+  invalidateCache,
+  withCache,
+} from "@/lib/cache";
+import {
   validateCategoryInput,
-  validateCategoryPatch,
+  validateCategoryPatch,  
 } from "@/validators/categories";
 
 function normalizeImage(image, fallbackAlt = "") {
@@ -43,6 +51,25 @@ function revalidateCategoryPaths() {
   }
 }
 
+function serializeCategories(categories) {
+  return categories.map((category) => ({
+    _id: category._id.toString(),
+    id: category._id.toString(),
+    name: category.name,
+    slug: category.slug,
+    image: category.image?.url || "",
+    imageObject: {
+      url: category.image?.url || "",
+      publicId: category.image?.publicId || null,
+      alt: category.image?.alt || category.name || "",
+    },
+    isActive: category.isActive !== false,
+    sortOrder: category.sortOrder ?? null,
+    createdAt: category.createdAt,
+    updatedAt: category.updatedAt,
+  }));
+}
+
 /**
  * GET /api/categories
  * Public: returns only active categories (storefront).
@@ -59,33 +86,33 @@ export async function GET(request) {
       authResult.authenticated &&
       hasPermission(authResult.user, "categories.view");
 
-    // Only privileged admins may view inactive categories.
-    const query = isAdmin && includeInactive ? {} : { isActive: true };
+    // Public storefront: the active category list is identical for every
+    // visitor, so it is served from Redis and is safe to cache at the CDN.
+    // Only privileged admins may view inactive categories, and that path is
+    // never cached.
+    if (!isAdmin) {
+      const safeCategories = await withCache(
+        buildCacheKey(CACHE_NS.categories, "active"),
+        CACHE_TTL.categories,
+        async () =>
+          serializeCategories(await queryCategories({ isActive: true })),
+      );
+
+      return NextResponse.json(
+        { success: true, categories: safeCategories, counts: null },
+        { status: 200, headers: PUBLIC_CACHE_HEADERS },
+      );
+    }
+
+    const query = includeInactive ? {} : { isActive: true };
 
     const [categories, counts] = await Promise.all([
       queryCategories(query),
-      isAdmin && includeCounts ? queryCategoryCounts() : Promise.resolve(null),
+      includeCounts ? queryCategoryCounts() : Promise.resolve(null),
     ]);
 
-    const safeCategories = categories.map((category) => ({
-      _id: category._id.toString(),
-      id: category._id.toString(),
-      name: category.name,
-      slug: category.slug,
-      image: category.image?.url || "",
-      imageObject: {
-        url: category.image?.url || "",
-        publicId: category.image?.publicId || null,
-        alt: category.image?.alt || category.name || "",
-      },
-      isActive: category.isActive !== false,
-      sortOrder: category.sortOrder ?? null,
-      createdAt: category.createdAt,
-      updatedAt: category.updatedAt,
-    }));
-
     return NextResponse.json(
-      { success: true, categories: safeCategories, counts },
+      { success: true, categories: serializeCategories(categories), counts },
       {
         status: 200,
         headers: { "Cache-Control": "no-store, must-revalidate" },
@@ -136,6 +163,7 @@ export async function POST(request) {
     });
 
     revalidateCategoryPaths();
+    await invalidateCache(CACHE_NS.categories);
 
     return jsonSuccess(
       {
@@ -210,6 +238,7 @@ export async function PUT(request, { params }) {
     await saveCategory(category);
 
     revalidateCategoryPaths();
+    await invalidateCache(CACHE_NS.categories);
 
     return jsonSuccess({
       message: "Category updated successfully",
@@ -254,6 +283,7 @@ export async function DELETE(request, { params }) {
     await deleteCategoryById(category._id);
 
     revalidateCategoryPaths();
+    await invalidateCache(CACHE_NS.categories);
 
     return jsonSuccess({
       message: `Category "${category.name}" has been removed`,

@@ -19,13 +19,153 @@ import {
 import { normalizeProductDisplayLimit } from "@/constants/merchandising";
 import { authenticateRequest, hasPermission } from "@/middleware/auth";
 import { jsonError, jsonSuccess } from "@/lib/api-response";
+import {
+  CACHE_NS,
+  CACHE_TTL,
+  PUBLIC_CACHE_HEADERS,
+  buildCacheKey,
+  hashCacheKey,
+  invalidateCache,
+  withCache,
+} from "@/lib/cache";
 import { validateNewProductInput } from "@/validators/products";
 import { LOW_STOCK_THRESHOLD } from "@/utils/product-inventory";
+
+function serializeProductList(rawProducts) {
+  return rawProducts.map((p) => ({
+    _id: p._id.toString(),
+    id: p._id.toString(),
+    name: p.name,
+    slug: p.slug,
+    description: p.description,
+    shortDescription: p.shortDescription || "",
+    category: p.category,
+    brand: p.brand || "Mayur Poshak",
+    price: p.price,
+    originalPrice: p.originalPrice,
+    image: p.images?.[0]?.url || "",
+    images: p.images?.map((img) => (typeof img === "string" ? img : img.url)) || [],
+    imageObjects: p.images || [],
+    sizes: p.sizes || [],
+    colors: p.colors || [],
+    SKU: p.SKU || "",
+    stock: p.stock || 0,
+    variants: p.variants || [],
+    status: p.status || "active",
+    isFeatured: !!p.isFeatured,
+    isNewArrival: !!p.isNewArrival,
+    isBestSeller: !!p.isBestSeller,
+    bestseller: !!p.isBestSeller,
+    sortOrder: p.sortOrder ?? null,
+    rating:
+      p.rating !== undefined && p.rating !== null ? Number(p.rating) || 0 : 0,
+    numReviews: Number(p.numReviews ?? p.reviews) || 0,
+    reviews: Number(p.numReviews ?? p.reviews) || 0,
+    tags: p.tags || [],
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  }));
+}
+
+/**
+ * Builds the customer-facing product listing: active, in-stock products inside
+ * the admin-managed merchandising pool, filtered by the public query params.
+ * Used by the Redis-cached public branch of GET /api/products.
+ */
+async function buildPublicProductsPayload({
+  page,
+  limit,
+  skip,
+  search,
+  category,
+  sortParam,
+  minPrice,
+  maxPrice,
+  isFeatured,
+  isNewArrival,
+}) {
+  // Public storefront never shows non-active or zero-stock products.
+  const query = { status: "active", stock: { $gt: 0 } };
+
+  if (category && category !== "All") query.category = category;
+
+  if (search) {
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const searchRegex = new RegExp(escapedSearch, "i");
+    query.$or = [
+      { name: searchRegex },
+      { description: searchRegex },
+      { brand: searchRegex },
+      { SKU: searchRegex },
+    ];
+  }
+
+  if (minPrice !== null && minPrice !== undefined && minPrice !== "") {
+    query.price = { ...(query.price || {}), $gte: Number(minPrice) };
+  }
+  if (maxPrice !== null && maxPrice !== undefined && maxPrice !== "") {
+    query.price = { ...(query.price || {}), $lte: Number(maxPrice) };
+  }
+
+  if (isFeatured === "true") query.isFeatured = true;
+  if (isNewArrival === "true") query.isNewArrival = true;
+
+  // Restrict the visible set to the admin-managed pool. Filters above apply
+  // within this pool, so products beyond the limit never reach customers.
+  const displayLimit = await getProductDisplayLimit();
+  if (displayLimit !== "all") {
+    const publicPoolIds = await queryPublicProductPoolIds(displayLimit);
+    query._id = { $in: publicPoolIds };
+  }
+
+  // The customer-facing default view follows the admin merchandising order.
+  let sort = { sortOrder: 1, createdAt: -1 };
+  switch (sortParam) {
+    case "price-asc":
+      sort = { price: 1 };
+      break;
+    case "price-desc":
+      sort = { price: -1 };
+      break;
+    case "rating":
+      sort = { rating: -1 };
+      break;
+    case "oldest":
+      sort = { createdAt: 1 };
+      break;
+    case "stock-asc":
+      sort = { stock: 1 };
+      break;
+    case "stock-desc":
+      sort = { stock: -1 };
+      break;
+    case "featured":
+      sort = { isFeatured: -1, createdAt: -1 };
+      break;
+    case "newest":
+    default:
+      sort = { sortOrder: 1, createdAt: -1 };
+  }
+
+  const [rawProducts, totalCount] = await queryProducts(query, sort, skip, limit);
+
+  return {
+    products: serializeProductList(rawProducts),
+    pagination: {
+      total: totalCount,
+      page,
+      limit,
+      totalPages: Math.ceil(totalCount / limit) || 1,
+      hasMore: page * limit < totalCount,
+    },
+  };
+}
 
 /**
  * GET /api/products
  * Public: returns active products with pagination, search, and category filters.
- * Admin: can view draft/archived, low-stock, and admin metrics.
+ *   Served from Redis + the shared HTTP cache; invalidated on any product write.
+ * Admin: can view draft/archived, low-stock, and admin metrics (always live).
  */
 export async function GET(request) {
   try {
@@ -45,7 +185,7 @@ export async function GET(request) {
     const isNewArrival = searchParams.get("isNewArrival");
     const lowStock = searchParams.get("lowStock") === "true";
 
-    // Check optional admin status for viewing drafts or archived products
+    // Detect admin viewers — they need drafts/archived/low-stock and live data.
     const authResult = await authenticateRequest(request);
     if (
       authResult.authenticated &&
@@ -58,22 +198,57 @@ export async function GET(request) {
       authResult.authenticated &&
       hasPermission(authResult.user, "products.view");
 
-    // Build Query
+    // Public storefront reads come from Redis (features the admin-controlled
+    // active, in-stock merchandising pool). Cache key encodes every filter so
+    // each distinct listing gets its own entry.
+    if (!isAdmin) {
+      const cacheKey = buildCacheKey(
+        CACHE_NS.products,
+        hashCacheKey({
+          page,
+          limit,
+          search,
+          category,
+          sortParam,
+          minPrice,
+          maxPrice,
+          isFeatured,
+          isNewArrival,
+        }),
+      );
+
+      const payload = await withCache(cacheKey, CACHE_TTL.products, () =>
+        buildPublicProductsPayload({
+          page,
+          limit,
+          skip,
+          search,
+          category,
+          sortParam,
+          minPrice,
+          maxPrice,
+          isFeatured,
+          isNewArrival,
+        }),
+      );
+
+      return NextResponse.json(
+        { success: true, ...payload, counts: null },
+        { status: 200, headers: PUBLIC_CACHE_HEADERS },
+      );
+    }
+
+    // Admin branch — live query, never cached.
     const query = {};
 
-    // Status filtering: Public ALWAYS gets active products only
-    if (!isAdmin) {
-      query.status = "active";
-    } else if (statusParam && statusParam !== "all") {
+    if (statusParam && statusParam !== "all") {
       query.status = statusParam;
     }
 
-    // Category filter
     if (category && category !== "All") {
       query.category = category;
     }
 
-    // Search query (name, description, brand, or SKU)
     if (search) {
       const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const searchRegex = new RegExp(escapedSearch, "i");
@@ -85,7 +260,6 @@ export async function GET(request) {
       ];
     }
 
-    // Price range
     if (minPrice !== null && minPrice !== undefined && minPrice !== "") {
       query.price = { ...(query.price || {}), $gte: Number(minPrice) };
     }
@@ -93,7 +267,6 @@ export async function GET(request) {
       query.price = { ...(query.price || {}), $lte: Number(maxPrice) };
     }
 
-    // Featured / New Arrival flags
     if (isFeatured === "true") query.isFeatured = true;
     if (isNewArrival === "true") query.isNewArrival = true;
 
@@ -101,25 +274,8 @@ export async function GET(request) {
     if (lowStock) {
       query.stock = { $gt: 0, $lte: LOW_STOCK_THRESHOLD };
       query.status = { $ne: "archived" };
-    } else if (!isAdmin) {
-      // Public storefront never shows zero-stock products.
-      query.stock = { $gt: 0 };
     }
 
-    // Public storefront: restrict the visible set to the admin-managed pool.
-    // The pool is the first N active, in-stock products in the saved
-    // merchandising order ("all" disables the cap). Filters above are applied
-    // within this pool, so products beyond the limit never reach customers.
-    let publicPoolIds = null;
-    if (!isAdmin) {
-      const displayLimit = await getProductDisplayLimit();
-      if (displayLimit !== "all") {
-        publicPoolIds = await queryPublicProductPoolIds(displayLimit);
-        query._id = { $in: publicPoolIds };
-      }
-    }
-
-    // Sort mapping
     let sort = { createdAt: -1 };
     switch (sortParam) {
       case "price-asc":
@@ -147,14 +303,9 @@ export async function GET(request) {
         sort = { createdAt: -1 };
     }
 
-    // The customer-facing default view follows the admin merchandising order.
-    if (!isAdmin && sortParam === "newest") {
-      sort = { sortOrder: 1, createdAt: -1 };
-    }
-
     const [productsResult, productCounts] = await Promise.all([
       queryProducts(query, sort, skip, limit),
-      isAdmin && includeCounts ? queryProductCounts() : Promise.resolve(null),
+      includeCounts ? queryProductCounts() : Promise.resolve(null),
     ]);
     const [rawProducts, totalCount] = productsResult;
 
@@ -170,43 +321,10 @@ export async function GET(request) {
       };
     }
 
-    const safeProducts = rawProducts.map((p) => ({
-      _id: p._id.toString(),
-      id: p._id.toString(),
-      name: p.name,
-      slug: p.slug,
-      description: p.description,
-      shortDescription: p.shortDescription || "",
-      category: p.category,
-      brand: p.brand || "Mayur Poshak",
-      price: p.price,
-      originalPrice: p.originalPrice,
-      image: p.images?.[0]?.url || "",
-      images: p.images?.map((img) => (typeof img === "string" ? img : img.url)) || [],
-      imageObjects: p.images || [],
-      sizes: p.sizes || [],
-      colors: p.colors || [],
-      SKU: p.SKU || "",
-      stock: p.stock || 0,
-      variants: p.variants || [],
-      status: p.status || "active",
-      isFeatured: !!p.isFeatured,
-      isNewArrival: !!p.isNewArrival,
-      isBestSeller: !!p.isBestSeller,
-      bestseller: !!p.isBestSeller,
-      sortOrder: p.sortOrder ?? null,
-      rating: p.rating !== undefined && p.rating !== null ? Number(p.rating) || 0 : 0,
-      numReviews: Number(p.numReviews ?? p.reviews) || 0,
-      reviews: Number(p.numReviews ?? p.reviews) || 0,
-      tags: p.tags || [],
-      createdAt: p.createdAt,
-      updatedAt: p.updatedAt,
-    }));
-
     return NextResponse.json(
       {
         success: true,
-        products: safeProducts,
+        products: serializeProductList(rawProducts),
         pagination: {
           total: totalCount,
           page,
@@ -363,6 +481,7 @@ export async function POST(request) {
     } catch (revalErr) {
       console.warn("Revalidation warning on product creation:", revalErr);
     }
+    await invalidateCache(CACHE_NS.products);
 
     return jsonSuccess(
       {
@@ -422,6 +541,7 @@ export async function reorderProducts(request) {
     } catch (revalErr) {
       console.warn("Revalidation warning on product reorder:", revalErr);
     }
+    await invalidateCache(CACHE_NS.products);
 
     return jsonSuccess({
       message: "Product order updated successfully",
@@ -490,6 +610,7 @@ export async function updateMerchandisingSettings(request) {
     } catch (revalErr) {
       console.warn("Revalidation warning on display limit update:", revalErr);
     }
+    await invalidateCache(CACHE_NS.products);
 
     return jsonSuccess({
       message: "Storefront display limit updated",

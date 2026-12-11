@@ -204,6 +204,11 @@ ProductSchema.index({ status: 1, isNewArrival: 1, createdAt: -1 });
 ProductSchema.index({ status: 1, sortOrder: 1, createdAt: -1 });
 ProductSchema.index({ name: "text", description: "text", brand: "text" });
 
+// Admin catalog listing (GET /api/products?sort=newest), the default admin view.
+// Sorted newest-first across all statuses, and the same view filtered by status.
+ProductSchema.index({ createdAt: -1 });
+ProductSchema.index({ status: 1, createdAt: -1 });
+
 // Helper to generate a clean URL-friendly slug
 export function slugify(text) {
   return text

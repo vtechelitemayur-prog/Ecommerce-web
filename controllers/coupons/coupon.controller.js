@@ -13,6 +13,7 @@ import {
 } from "@/services/coupons/coupon.service";
 import Product from "@/models/Product";
 import connectDB from "@/lib/db";
+import { CACHE_NS, invalidateCache } from "@/lib/cache";
 
 // ─── Admin: List coupons ─────────────────────────────────────────────────────
 
@@ -52,6 +53,7 @@ export async function createCouponHandler(request) {
     if (validationError) return jsonError(validationError, 400);
 
     const coupon = await createCoupon(body, auth.user.id);
+    await invalidateCache(CACHE_NS.coupons);
     return jsonSuccess({ coupon }, 201);
   } catch (err) {
     console.error("[Create Coupon Error]:", err);
@@ -93,6 +95,7 @@ export async function updateCouponHandler(request, context) {
     if (validationError) return jsonError(validationError, 400);
 
     const coupon = await updateCoupon(id, body);
+    await invalidateCache(CACHE_NS.coupons);
     return jsonSuccess({ coupon });
   } catch (err) {
     console.error("[Update Coupon Error]:", err);
@@ -110,6 +113,7 @@ export async function deleteCouponHandler(request, context) {
 
     const { id } = await context.params;
     const result = await deleteCoupon(id);
+    await invalidateCache(CACHE_NS.coupons);
 
     return jsonSuccess({
       message: result.archived
